@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Invisible Locker</string>
+    <string name="device_admin_description">Optional Device Owner receiver for enterprise or dedicated-device package suspension. Ordinary installations do not require Device Admin.</string>
+    <string name="notification_channel_name">Vault Status &amp; Restoration</string>
+    <string name="notification_channel_desc">Notifies when a focus vault timer finishes or requires restoration attention.</string>
+</resources>

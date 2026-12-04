@@ -1,0 +1,6 @@
+{
+  "name": "Invisible Locker",
+  "description": "Offline-first monochrome focus vault and app locker with deadline-persisted timers, honest capability reporting, and verified package restoration.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
