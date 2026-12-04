@@ -19,6 +19,7 @@ data class VaultAppItem(
     val originalState: String,
     val lockerChangedState: String,
     val operationStatus: PackageOperationStatus,
+    val addedAt: Long = 0L,
 )
 
 data class VaultSummary(
@@ -33,16 +34,12 @@ data class VaultSummary(
         get() = when (activeSession?.status) {
             null -> VaultDisplayStatus.READY
             SessionStatus.VALIDATING,
-            SessionStatus.APPLYING_LOCK,
+            SessionStatus.APPLYING_BLOCK,
             SessionStatus.ACTIVE_LOCK,
             -> VaultDisplayStatus.LOCKED
-            SessionStatus.RESTORING,
-            SessionStatus.PARTIALLY_APPLIED,
-            -> VaultDisplayStatus.RESTORING
-            SessionStatus.RECOVERY_REQUIRED,
-            SessionStatus.RESTORE_RETRY,
-            SessionStatus.RESTORATION_REQUIRED,
-            SessionStatus.FAILED_VALIDATION,
+            SessionStatus.RESTORING -> VaultDisplayStatus.RESTORING
+            SessionStatus.RECOVERING,
+            SessionStatus.FAILED,
             -> VaultDisplayStatus.NEEDS_ATTENTION
             SessionStatus.COMPLETED,
             SessionStatus.DRAFT,
@@ -66,6 +63,9 @@ data class SessionAppResult(
     val finalStatus: PackageOperationStatus,
     val lastErrorCode: String?,
     val updatedAt: Long,
+    val blockingStatus: String = "PENDING",
+    val restorationStatus: String = "PENDING",
+    val lastCheckedAt: Long = updatedAt,
 )
 
 data class LockSession(
@@ -82,14 +82,22 @@ data class LockSession(
     val lastObservedClockMillis: Long,
     val createdAt: Long,
     val updatedAt: Long,
+    val scheduledStartEpochMillis: Long? = null,
     val appResults: List<SessionAppResult> = emptyList(),
 )
 
 data class InstalledAppInfo(
     val packageName: String,
     val label: String,
-    val isEligibleForSuspension: Boolean,
+    val isEligibleForBlocking: Boolean,
     val ineligibilityReason: String? = null,
-    val assignedVaultId: String? = null,
-    val assignedVaultName: String? = null,
+    val vaultCount: Int = 0,
+    val assignedVaultNames: List<String> = emptyList(),
+)
+
+data class PermissionStatusRecord(
+    val id: String,
+    val permissionName: String,
+    val currentStatus: String,
+    val lastVerifiedAt: Long,
 )

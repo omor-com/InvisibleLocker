@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Invisible Locker</string>
+    <string name="launcher_home_label">ইনভিজিবল লকার হোম</string>
+    <string name="accessibility_service_label">ইনভিজিবল লকার অ্যাপ গার্ড</string>
+    <string name="accessibility_service_description">সক্রিয় ফোকাস সেশনের সময় ফোরগ্রাউন্ড অ্যাপ শনাক্ত করে ব্লকিং স্ক্রিন দেখায় এবং ওয়াই-ফাই, ব্লুটুথ, মোবাইল ডাটা ও কলিং খোলা রেখে সেটিংস ও আনইনস্টল থেকে সুরক্ষা দেয়। কখনোই টাইপ করা লেখা, পাসওয়ার্ড বা মেসেজ পড়ে না।</string>
+    <string name="notification_channel_name">ভল্ট স্ট্যাটাস ও পুনরুদ্ধার</string>
+    <string name="notification_channel_desc">ফোকাস টাইমার শেষ হলে বা পুনরুদ্ধারের প্রয়োজন হলে সতর্কবার্তা পাঠায়।</string>
+    <string name="device_admin_label">ইনভিজিবল লকার আনইনস্টল গার্ড</string>
+    <string name="device_admin_description">ডিভাইস অ্যাডমিন বন্ধ না করা পর্যন্ত ইনভিজিবল লকার সহজে ডিলিট বা আনইনস্টল হওয়া থেকে সুরক্ষা দেয়।</string>
+    <string name="device_admin_disable_warning">সতর্কতা: ডিভাইস অ্যাডমিন বন্ধ করলে ইনভিজিবল লকার আনইনস্টল করা যাবে।</string>
+</resources>

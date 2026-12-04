@@ -16,11 +16,11 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.AccessibilityNew
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Close
@@ -40,7 +40,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.core.model.CapabilityItemStatus
 import com.example.core.model.CapabilityReport
 import com.example.core.model.EnforcementMode
 import com.example.domain.model.VaultSummary
@@ -62,6 +61,7 @@ fun VaultDetailScreen(
     onAddApps: () -> Unit,
     onRemoveApp: (String) -> Unit,
     onStartTimer: () -> Unit,
+    onOpenPermissionCenter: () -> Unit,
     onOpenLockedSession: (String) -> Unit,
 ) {
     val palette = LocalMonochromePalette.current
@@ -119,6 +119,29 @@ fun VaultDetailScreen(
                     contentPadding = PaddingValues(20.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
+                    if (!capabilities.accessibilityServiceEnabled) {
+                        item {
+                            MonochromeCard(
+                                elevated = true,
+                                onClick = onOpenPermissionCenter,
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.AccessibilityNew,
+                                        contentDescription = null,
+                                        tint = palette.primaryText,
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text(
+                                        text = "Accessibility Service Off — Tap to open Permission Center",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = palette.primaryText,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     item {
                         MonochromeCard(elevated = !vault.isEditable) {
                             Row(
@@ -133,7 +156,7 @@ fun VaultDetailScreen(
                                         color = palette.primaryText,
                                     )
                                     Text(
-                                        text = "Mode: ${preferredMode.shortLabel} (${capabilities.statusForMode(preferredMode).label})",
+                                        text = "Guard: ${preferredMode.shortLabel}",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = palette.secondaryText,
                                     )
@@ -155,7 +178,7 @@ fun VaultDetailScreen(
                                 )
                                 Spacer(modifier = Modifier.height(12.dp))
                                 MonochromePrimaryButton(
-                                    text = "View Active Lock",
+                                    text = "View Active Session",
                                     onClick = { onOpenLockedSession(vault.activeSession.id) },
                                     icon = Icons.Outlined.Lock,
                                     modifier = Modifier
@@ -194,7 +217,7 @@ fun VaultDetailScreen(
                             EmptyStatePanel(
                                 icon = Icons.Outlined.Apps,
                                 title = "No apps in this vault",
-                                body = "Select installed launchable apps to protect when you start a focus timer.",
+                                body = "Select installed launchable apps to block when this vault's focus timer is running.",
                                 actionLabel = "Add Apps",
                                 actionTestTag = "vault_detail_empty_add_button",
                                 onAction = onAddApps,
@@ -202,12 +225,6 @@ fun VaultDetailScreen(
                         }
                     } else {
                         items(vault.apps, key = { it.packageName }) { app ->
-                            val capabilityStatus = if (capabilities.statusForMode(preferredMode) == CapabilityItemStatus.AVAILABLE) {
-                                "Ready (${preferredMode.shortLabel})"
-                            } else {
-                                "Requires ${preferredMode.shortLabel} or Mode A fallback choice"
-                            }
-
                             MonochromeCard {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -235,7 +252,7 @@ fun VaultDetailScreen(
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                         Text(
-                                            text = "${app.operationStatus.name} • $capabilityStatus",
+                                            text = app.operationStatus.name,
                                             style = MaterialTheme.typography.bodySmall,
                                             color = palette.secondaryText,
                                         )

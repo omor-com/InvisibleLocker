@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.example.InvisibleLockerApplication
+import com.example.core.model.SessionStatus
 
 class RestorationWorker(
     appContext: Context,
@@ -20,7 +21,7 @@ class RestorationWorker(
 
             val stillNeedsRetry = app.container.sessionRepository
                 .getPendingOrActiveSessions()
-                .any { it.status.name == "RESTORE_RETRY" }
+                .any { it.status == SessionStatus.RECOVERING || it.status == SessionStatus.RESTORING }
 
             if (stillNeedsRetry && !exceeded) {
                 Result.retry()

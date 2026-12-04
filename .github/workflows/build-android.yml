@@ -1,0 +1,104 @@
+name: Build Invisible Locker V2 APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_release:
+        description: "Also build signed Release APK/AAB (requires KEYSTORE_BASE64, STORE_PASSWORD, KEY_PASSWORD secrets)"
+        required: false
+        default: false
+        type: boolean
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  build-apk:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Accept Android SDK licenses & install base SDK tools
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" || true
+
+      - name: Set up Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Prepare Gradle wrapper, .env, and debug.keystore
+        run: |
+          sed -i 's/\r$//' gradlew
+          chmod +x gradlew
+          if [ ! -f .env ] && [ -f .env.example ]; then
+            cp .env.example .env
+          fi
+          if [ ! -f debug.keystore ]; then
+            if [ -s debug.keystore.base64 ]; then
+              base64 -d debug.keystore.base64 > debug.keystore || true
+            fi
+            if [ ! -s debug.keystore ]; then
+              rm -f debug.keystore
+              keytool -genkeypair -v \
+                -keystore debug.keystore \
+                -storepass android \
+                -alias androiddebugkey \
+                -keypass android \
+                -keyalg RSA \
+                -keysize 2048 \
+                -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US"
+            fi
+          fi
+
+      - name: Run JVM unit tests
+        run: |
+          ./gradlew :app:testDebugUnitTest \
+            --tests "com.example.TimerLogicTest" \
+            --tests "com.example.VaultDomainLogicTest" \
+            --tests "com.example.SessionCoordinatorTest" \
+            --tests "com.example.ProtectionExemptionTest" \
+            --tests "com.example.ExampleUnitTest" \
+            --no-daemon
+
+      - name: Build Debug APK (ready to install on Android)
+        run: |
+          ./gradlew :app:assembleDebug --no-daemon
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/InvisibleLocker-V2-debug.apk
+
+      - name: Build Signed Release APK & Play Store AAB (if secrets configured)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/my-upload-key.jks"
+            export KEYSTORE_PATH="$RUNNER_TEMP/my-upload-key.jks"
+            ./gradlew :app:assembleRelease :app:bundleRelease --no-daemon
+            cp app/build/outputs/apk/release/app-release.apk dist/InvisibleLocker-V2-release.apk
+            cp app/build/outputs/bundle/release/app-release.aab dist/InvisibleLocker-V2-release.aab
+          else
+            echo "Play Store release secrets not configured; skipping release signing and keeping Debug APK artifact."
+          fi
+
+      - name: Upload APK Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: InvisibleLocker-V2-APKs
+          path: dist/*
+          retention-days: 30

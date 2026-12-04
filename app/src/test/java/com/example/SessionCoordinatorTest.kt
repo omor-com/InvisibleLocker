@@ -6,6 +6,7 @@ import com.example.core.model.PackageOperationStatus
 import com.example.core.model.SessionStatus
 import com.example.core.time.Clock
 import com.example.domain.model.LockSession
+import com.example.domain.model.PermissionStatusRecord
 import com.example.domain.model.SessionAppResult
 import com.example.domain.model.VaultAppItem
 import com.example.domain.model.VaultSummary
@@ -54,7 +55,11 @@ class SessionCoordinatorTest {
         }
 
         override suspend fun renameVault(vaultId: String, newName: String): Result<Unit> = Result.success(Unit)
-        override suspend fun deleteEmptyVault(vaultId: String): Result<Unit> = Result.success(Unit)
+
+        override suspend fun deleteVault(vaultId: String): Result<Unit> {
+            vaults.value = vaults.value.filterNot { it.id == vaultId }
+            return Result.success(Unit)
+        }
 
         override suspend fun setVaultApps(vaultId: String, selectedApps: List<Pair<String, String>>): Result<Unit> {
             vaults.value = vaults.value.map { v ->
@@ -66,7 +71,7 @@ class SessionCoordinatorTest {
                                 vaultId = vaultId,
                                 packageName = pkg,
                                 appLabel = lbl,
-                                originalState = "UNMODIFIED",
+                                originalState = "VISIBLE_UNBLOCKED",
                                 lockerChangedState = "NONE",
                                 operationStatus = PackageOperationStatus.READY,
                             )
@@ -166,66 +171,77 @@ class SessionCoordinatorTest {
     }
 
     private class FakeEnforcementController : PackageEnforcementController {
-        var authorityIntact = true
+        var protectionHealthy = true
         val failingApply = mutableSetOf<String>()
         val failingRestore = mutableSetOf<String>()
         val uninstalledOnRestore = mutableSetOf<String>()
         val applyCalls = mutableListOf<String>()
         val restoreCalls = mutableListOf<String>()
 
-        override fun applyLock(packageName: String, mode: EnforcementMode): PackageStateApplyResult {
+        override fun applyBlock(packageName: String, mode: EnforcementMode): PackageStateApplyResult {
             applyCalls.add(packageName)
             return if (packageName in failingApply) {
                 PackageStateApplyResult(
                     packageName = packageName,
-                    originalState = "CONFLICT",
+                    originalState = "PROTECTED",
                     changedState = "NONE",
                     verified = false,
-                    status = PackageOperationStatus.CONFLICT,
-                    errorCode = "ALREADY_SUSPENDED_EXTERNAL",
+                    status = PackageOperationStatus.FAILED,
+                    errorCode = "PROTECTED_PACKAGE",
                 )
             } else {
                 PackageStateApplyResult(
                     packageName = packageName,
-                    originalState = "NOT_SUSPENDED",
-                    changedState = "SUSPENDED",
+                    originalState = "VISIBLE_UNBLOCKED",
+                    changedState = mode.name,
                     verified = true,
-                    status = PackageOperationStatus.LOCKED,
+                    status = PackageOperationStatus.BLOCKED_IN_SESSION,
                 )
             }
         }
 
-        override fun restoreLock(packageName: String, mode: EnforcementMode, originalState: String): PackageStateRestoreResult {
+        override fun restoreBlock(packageName: String, mode: EnforcementMode, originalState: String): PackageStateRestoreResult {
             restoreCalls.add(packageName)
             if (packageName in uninstalledOnRestore) {
                 return PackageStateRestoreResult(packageName, verified = true, status = PackageOperationStatus.MISSING, errorCode = "PACKAGE_UNINSTALLED")
             }
             return if (packageName in failingRestore) {
-                PackageStateRestoreResult(packageName, verified = false, status = PackageOperationStatus.STILL_SUSPENDED, errorCode = "UNSUSPEND_VERIFY_FAILED")
+                PackageStateRestoreResult(packageName, verified = false, status = PackageOperationStatus.NEEDS_ATTENTION, errorCode = "RESTORE_RETRY")
             } else {
                 PackageStateRestoreResult(packageName, verified = true, status = PackageOperationStatus.RESTORED)
             }
         }
 
-        override fun isAuthorityIntact(mode: EnforcementMode): Boolean = authorityIntact
+        override fun isProtectionHealthy(mode: EnforcementMode): Boolean = protectionHealthy
     }
 
-    private fun capabilityChecker(deviceOwner: Boolean): CapabilityChecker = object : CapabilityChecker {
+    private fun capabilityChecker(
+        accessibilityEnabled: Boolean,
+        customLauncherDefault: Boolean = false,
+    ): CapabilityChecker = object : CapabilityChecker {
         override fun inspectCapabilities() = CapabilityReport(
-            ordinaryLauncherHidingAvailable = true,
-            deviceOwnerAvailable = deviceOwner,
-            packageSuspensionAvailable = deviceOwner,
-            applicationHidingAvailable = deviceOwner,
-            exactAlarmAccessAvailable = true,
-            bootRecoveryAvailable = true,
+            accessibilityServiceEnabled = accessibilityEnabled,
             notificationsGranted = true,
+            exactAlarmAccessAvailable = true,
             batteryOptimizationIgnored = true,
+            customLauncherDefault = customLauncherDefault,
+            packageVisibilityConfigured = true,
+            bootRecoveryAvailable = true,
             unsupportedReasons = emptyList(),
+        )
+
+        override fun buildPermissionStatusRecords(): List<PermissionStatusRecord> = listOf(
+            PermissionStatusRecord(
+                id = "accessibility_service",
+                permissionName = "Accessibility Service",
+                currentStatus = if (accessibilityEnabled) "ENABLED" else "DISABLED",
+                lastVerifiedAt = 1_700_000_000_000L,
+            ),
         )
     }
 
     @Test
-    fun `never silently downgrades requested device owner mode when unavailable`() = runTest {
+    fun `cannot start Accessibility blocking when AccessibilityService is disabled`() = runTest {
         val clock = FakeClock()
         val vaultRepo = FakeVaultRepository()
         val sessionRepo = FakeSessionRepository()
@@ -235,20 +251,46 @@ class SessionCoordinatorTest {
         val coordinator = SessionCoordinator(
             vaultRepository = vaultRepo,
             sessionRepository = sessionRepo,
-            capabilityChecker = capabilityChecker(deviceOwner = false),
+            capabilityChecker = capabilityChecker(accessibilityEnabled = false),
             enforcementController = FakeEnforcementController(),
             timerScheduler = FakeTimerScheduler(),
             notificationController = FakeNotificationController(),
             clock = clock,
         )
 
-        val result = coordinator.startSession(vault.id, 30, EnforcementMode.DEVICE_OWNER_SUSPEND)
+        val result = coordinator.startSession(vault.id, 30, EnforcementMode.ACCESSIBILITY_BLOCK)
         assertTrue(result.isFailure)
         assertTrue(sessionRepo.getAllSessions().isEmpty())
     }
 
     @Test
-    fun `partial apply failure rolls back only already locked packages`() = runTest {
+    fun `prevents overlapping active sessions across two vaults containing the same package`() = runTest {
+        val clock = FakeClock()
+        val vaultRepo = FakeVaultRepository()
+        val sessionRepo = FakeSessionRepository()
+        val vault1 = vaultRepo.createVault("Social").getOrThrow()
+        val vault2 = vaultRepo.createVault("Evening").getOrThrow()
+        vaultRepo.setVaultApps(vault1.id, listOf("com.app.shared" to "Shared App"))
+        vaultRepo.setVaultApps(vault2.id, listOf("com.app.shared" to "Shared App"))
+
+        val coordinator = SessionCoordinator(
+            vaultRepository = vaultRepo,
+            sessionRepository = sessionRepo,
+            capabilityChecker = capabilityChecker(accessibilityEnabled = true),
+            enforcementController = FakeEnforcementController(),
+            timerScheduler = FakeTimerScheduler(),
+            notificationController = FakeNotificationController(),
+            clock = clock,
+        )
+
+        assertTrue(coordinator.startSession(vault1.id, 30, EnforcementMode.ACCESSIBILITY_BLOCK).isSuccess)
+        val overlapResult = coordinator.startSession(vault2.id, 30, EnforcementMode.ACCESSIBILITY_BLOCK)
+        assertTrue(overlapResult.isFailure)
+        assertEquals(1, sessionRepo.getPendingOrActiveSessions().size)
+    }
+
+    @Test
+    fun `partial apply failure rolls back verified packages and sets FAILED`() = runTest {
         val clock = FakeClock()
         val vaultRepo = FakeVaultRepository()
         val sessionRepo = FakeSessionRepository()
@@ -261,22 +303,22 @@ class SessionCoordinatorTest {
         val coordinator = SessionCoordinator(
             vaultRepository = vaultRepo,
             sessionRepository = sessionRepo,
-            capabilityChecker = capabilityChecker(deviceOwner = true),
+            capabilityChecker = capabilityChecker(accessibilityEnabled = true),
             enforcementController = enforcement,
             timerScheduler = FakeTimerScheduler(),
             notificationController = FakeNotificationController(),
             clock = clock,
         )
 
-        val res = coordinator.startSession(vault.id, 30, EnforcementMode.DEVICE_OWNER_SUSPEND)
+        val res = coordinator.startSession(vault.id, 30, EnforcementMode.ACCESSIBILITY_BLOCK)
         assertTrue(res.isFailure)
         assertEquals(listOf("com.app.one"), enforcement.restoreCalls)
         val saved = sessionRepo.getAllSessions().first()
-        assertEquals(SessionStatus.FAILED_VALIDATION, saved.status)
+        assertEquals(SessionStatus.FAILED, saved.status)
     }
 
     @Test
-    fun `deadline restoration verifies each package and handles uninstalled apps`() = runTest {
+    fun `deadline restoration verifies packages, handles missing uninstalled apps, and respects scheduled start`() = runTest {
         val clock = FakeClock(1_000_000L)
         val vaultRepo = FakeVaultRepository()
         val sessionRepo = FakeSessionRepository()
@@ -290,18 +332,27 @@ class SessionCoordinatorTest {
         val coordinator = SessionCoordinator(
             vaultRepository = vaultRepo,
             sessionRepository = sessionRepo,
-            capabilityChecker = capabilityChecker(deviceOwner = true),
+            capabilityChecker = capabilityChecker(accessibilityEnabled = true),
             enforcementController = enforcement,
             timerScheduler = scheduler,
             notificationController = notifier,
             clock = clock,
         )
 
-        val started = coordinator.startSession(vault.id, 15, EnforcementMode.DEVICE_OWNER_SUSPEND).getOrThrow()
-        assertEquals(SessionStatus.ACTIVE_LOCK, started.status)
+        val scheduledStart = clock.now + 10 * 60_000L
+        val started = coordinator.startSession(
+            vaultId = vault.id,
+            durationMinutes = 15,
+            mode = EnforcementMode.ACCESSIBILITY_BLOCK,
+            scheduledStartEpochMillis = scheduledStart,
+        ).getOrThrow()
 
-        // Before deadline: stays active
-        clock.now += 5 * 60_000L
+        assertEquals(SessionStatus.ACTIVE_LOCK, started.status)
+        assertEquals(scheduledStart, started.startedAtEpochMillis)
+        assertEquals(scheduledStart + 15 * 60_000L, started.deadlineEpochMillis)
+
+        // Advance before deadline: stays active
+        clock.now += 15 * 60_000L
         coordinator.reconcileActiveSessions()
         assertEquals(SessionStatus.ACTIVE_LOCK, sessionRepo.getSession(started.id)?.status)
 
@@ -320,7 +371,7 @@ class SessionCoordinatorTest {
     }
 
     @Test
-    fun `incomplete restoration schedules retry and never marks session completed`() = runTest {
+    fun `incomplete restoration schedules retry as RECOVERING then marks FAILED when maxRetriesExceeded`() = runTest {
         val clock = FakeClock(1_000_000L)
         val vaultRepo = FakeVaultRepository()
         val sessionRepo = FakeSessionRepository()
@@ -334,57 +385,68 @@ class SessionCoordinatorTest {
         val coordinator = SessionCoordinator(
             vaultRepository = vaultRepo,
             sessionRepository = sessionRepo,
-            capabilityChecker = capabilityChecker(deviceOwner = true),
+            capabilityChecker = capabilityChecker(accessibilityEnabled = true),
             enforcementController = enforcement,
             timerScheduler = scheduler,
             notificationController = notifier,
             clock = clock,
         )
 
-        val started = coordinator.startSession(vault.id, 15, EnforcementMode.DEVICE_OWNER_SUSPEND).getOrThrow()
+        val started = coordinator.startSession(vault.id, 15, EnforcementMode.ACCESSIBILITY_BLOCK).getOrThrow()
         enforcement.failingRestore.add("com.app.a")
         clock.now += 20 * 60_000L
 
         coordinator.reconcileActiveSessions(maxRetriesExceeded = false)
         val retrying = sessionRepo.getSession(started.id)
-        assertEquals(SessionStatus.RESTORE_RETRY, retrying?.status)
+        assertEquals(SessionStatus.RECOVERING, retrying?.status)
         assertTrue(scheduler.retried.contains(started.id))
         assertTrue(notifier.attention.contains("Strict"))
 
         coordinator.reconcileActiveSessions(maxRetriesExceeded = true)
-        val attention = sessionRepo.getSession(started.id)
-        assertEquals(SessionStatus.RESTORATION_REQUIRED, attention?.status)
-        assertFalse(attention?.status == SessionStatus.COMPLETED)
+        val failed = sessionRepo.getSession(started.id)
+        assertEquals(SessionStatus.FAILED, failed?.status)
+        assertFalse(failed?.status == SessionStatus.COMPLETED)
     }
 
     @Test
-    fun `lost device owner authority transitions active session to recovery required`() = runTest {
+    fun `settings guard records integrity warning, blocks early safeEndSession before deadline, and restores after deadline`() = runTest {
         val clock = FakeClock(1_000_000L)
         val vaultRepo = FakeVaultRepository()
         val sessionRepo = FakeSessionRepository()
         val enforcement = FakeEnforcementController()
-        val notifier = FakeNotificationController()
+        val scheduler = FakeTimerScheduler()
 
-        val vault = vaultRepo.createVault("Managed").getOrThrow()
+        val vault = vaultRepo.createVault("Deep Work").getOrThrow()
         vaultRepo.setVaultApps(vault.id, listOf("com.app.a" to "App A"))
 
         val coordinator = SessionCoordinator(
             vaultRepository = vaultRepo,
             sessionRepository = sessionRepo,
-            capabilityChecker = capabilityChecker(deviceOwner = true),
+            capabilityChecker = capabilityChecker(accessibilityEnabled = true),
             enforcementController = enforcement,
-            timerScheduler = FakeTimerScheduler(),
-            notificationController = notifier,
+            timerScheduler = scheduler,
+            notificationController = FakeNotificationController(),
             clock = clock,
         )
 
-        val started = coordinator.startSession(vault.id, 60, EnforcementMode.DEVICE_OWNER_SUSPEND).getOrThrow()
-        enforcement.authorityIntact = false
+        val started = coordinator.startSession(vault.id, 60, EnforcementMode.ACCESSIBILITY_BLOCK).getOrThrow()
+        enforcement.protectionHealthy = false
         clock.now += 5 * 60_000L
 
         coordinator.reconcileActiveSessions()
-        val updated = sessionRepo.getSession(started.id)
-        assertEquals(SessionStatus.RECOVERY_REQUIRED, updated?.status)
-        assertTrue(notifier.attention.contains("Managed"))
+        val warned = sessionRepo.getSession(started.id)
+        assertEquals(SessionStatus.ACTIVE_LOCK, warned?.status)
+        assertTrue(warned?.errorSummary?.contains("Settings Guard") == true)
+
+        // Strict lock: cannot end session before deadline
+        val earlyStop = coordinator.safeEndSession(started.id)
+        assertTrue(earlyStop.isFailure)
+        assertEquals(SessionStatus.ACTIVE_LOCK, sessionRepo.getSession(started.id)?.status)
+
+        // Advance past 60 minute deadline: now restoration succeeds cleanly
+        clock.now += 60 * 60_000L
+        val ended = coordinator.safeEndSession(started.id).getOrThrow()
+        assertEquals(SessionStatus.COMPLETED, ended.status)
+        assertTrue(scheduler.cancelled.contains(started.id))
     }
 }

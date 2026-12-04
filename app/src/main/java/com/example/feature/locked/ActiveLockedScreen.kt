@@ -12,41 +12,35 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.core.i18n.LocalAppStrings
+import com.example.core.model.IntegrityWarning
 import com.example.core.model.SessionStatus
 import com.example.core.time.TimerCalculator
 import com.example.domain.model.LockSession
 import com.example.ui.components.MonochromeCard
-import com.example.ui.components.MonochromeOutlinedButton
 import com.example.ui.components.MonochromePrimaryButton
 import com.example.ui.components.StatusChip
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -56,12 +50,14 @@ import com.example.ui.theme.LocalMonochromePalette
 @Composable
 fun ActiveLockedScreen(
     session: LockSession?,
+    integrityWarnings: List<IntegrityWarning>,
     nowEpochMillis: Long,
     onBack: () -> Unit,
+    onOpenPermissionCenter: () -> Unit,
     onRetryRestoration: (String) -> Unit,
 ) {
     val palette = LocalMonochromePalette.current
-    var showRecoveryInfo by remember { mutableStateOf(false) }
+    val strings = LocalAppStrings.current
 
     Scaffold(
         containerColor = palette.background,
@@ -80,22 +76,10 @@ fun ActiveLockedScreen(
                         )
                     }
                 },
-                actions = {
-                    IconButton(
-                        onClick = { showRecoveryInfo = true },
-                        modifier = Modifier.testTag("active_locked_recovery_info_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Info,
-                            contentDescription = "Recovery and limitations info",
-                        )
-                    }
-                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = palette.background,
                     titleContentColor = palette.primaryText,
                     navigationIconContentColor = palette.primaryText,
-                    actionIconContentColor = palette.primaryText,
                 ),
             )
         },
@@ -114,7 +98,11 @@ fun ActiveLockedScreen(
                     color = palette.secondaryText,
                 )
             } else {
-                val remaining = TimerCalculator.remainingMillis(session.deadlineEpochMillis, nowEpochMillis)
+                val isScheduledWait = session.scheduledStartEpochMillis != null &&
+                    nowEpochMillis < session.scheduledStartEpochMillis
+                val targetTime = if (isScheduledWait) session.scheduledStartEpochMillis!! else session.deadlineEpochMillis
+                val remaining = TimerCalculator.remainingMillis(targetTime, nowEpochMillis)
+
                 Column(
                     modifier = Modifier
                         .widthIn(max = 620.dp)
@@ -124,8 +112,32 @@ fun ActiveLockedScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
+                    if (integrityWarnings.isNotEmpty() && session.status == SessionStatus.ACTIVE_LOCK) {
+                        MonochromeCard(
+                            elevated = true,
+                            onClick = onOpenPermissionCenter,
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Outlined.WarningAmber, contentDescription = null, tint = palette.primaryText)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = integrityWarnings.first().titleEn,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = palette.primaryText,
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = integrityWarnings.first().detailEn,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.secondaryText,
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(16.dp))
+                    }
+
                     StatusChip(
-                        label = session.status.name.replace('_', ' '),
+                        label = if (isScheduledWait) "Scheduled" else session.status.name.replace('_', ' '),
                         icon = Icons.Outlined.Lock,
                         inverted = true,
                     )
@@ -141,14 +153,14 @@ fun ActiveLockedScreen(
 
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
-                        text = "Vault is locked until the timer ends",
+                        text = if (isScheduledWait) "Session starts soon" else "Vault strictly locked until countdown ends",
                         style = MaterialTheme.typography.titleMedium,
                         color = palette.primaryText,
                         textAlign = TextAlign.Center,
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Unlocks ${TimerCalculator.formatDateTime(session.deadlineEpochMillis)}",
+                        text = "Ends ${TimerCalculator.formatDateTime(session.deadlineEpochMillis)}",
                         style = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMonoFontFamily),
                         color = palette.secondaryText,
                         textAlign = TextAlign.Center,
@@ -169,7 +181,7 @@ fun ActiveLockedScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Text("Protected apps", style = MaterialTheme.typography.bodyMedium, color = palette.secondaryText)
+                            Text("Blocked apps", style = MaterialTheme.typography.bodyMedium, color = palette.secondaryText)
                             Text("${session.appCount}", style = MaterialTheme.typography.titleSmall, color = palette.primaryText)
                         }
                         Spacer(modifier = Modifier.height(8.dp))
@@ -177,28 +189,25 @@ fun ActiveLockedScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Text("Mode", style = MaterialTheme.typography.bodyMedium, color = palette.secondaryText)
+                            Text("Guard mode", style = MaterialTheme.typography.bodyMedium, color = palette.secondaryText)
                             Text(session.enforcementMode.shortLabel, style = MaterialTheme.typography.titleSmall, color = palette.primaryText)
                         }
                     }
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    if (session.status in setOf(
-                            SessionStatus.RESTORATION_REQUIRED,
-                            SessionStatus.RECOVERY_REQUIRED,
-                            SessionStatus.RESTORE_RETRY,
-                        )
+                    if (session.status in setOf(SessionStatus.RECOVERING, SessionStatus.FAILED) ||
+                        (session.status == SessionStatus.ACTIVE_LOCK && nowEpochMillis >= session.deadlineEpochMillis)
                     ) {
                         MonochromeCard {
                             Text(
-                                text = session.errorSummary ?: "Automatic restoration requires attention.",
+                                text = session.errorSummary ?: "Session deadline reached; tap below to verify restoration.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = palette.primaryText,
                             )
                             Spacer(modifier = Modifier.height(12.dp))
                             MonochromePrimaryButton(
-                                text = "Retry Restoration Now",
+                                text = strings.retryPostDeadlineRecovery,
                                 onClick = { onRetryRestoration(session.id) },
                                 icon = Icons.Outlined.Refresh,
                                 modifier = Modifier
@@ -209,7 +218,7 @@ fun ActiveLockedScreen(
                     } else if (session.status == SessionStatus.COMPLETED) {
                         MonochromeCard {
                             Text(
-                                text = "Restoration verified for all apps.",
+                                text = "Session completed and all apps restored.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = palette.primaryText,
                             )
@@ -221,39 +230,17 @@ fun ActiveLockedScreen(
                             )
                         }
                     } else {
-                        // Strict UI: no app launch buttons, no edit/remove controls, no early unlock button.
-                        MonochromeOutlinedButton(
-                            text = "Recovery & Safety Information",
-                            onClick = { showRecoveryInfo = true },
-                            icon = Icons.Outlined.Info,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                        MonochromeCard {
+                            Text(
+                                text = strings.strictTimerNotice,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.secondaryText,
+                                textAlign = TextAlign.Start,
+                            )
+                        }
                     }
                 }
             }
         }
-    }
-
-    if (showRecoveryInfo) {
-        AlertDialog(
-            onDismissRequest = { showRecoveryInfo = false },
-            containerColor = palette.surface,
-            titleContentColor = palette.primaryText,
-            textContentColor = palette.secondaryText,
-            title = { Text("Recovery & System Safety") },
-            text = {
-                Text(
-                    "Invisible Locker does not offer an early-unlock control in the normal UI during an active session.\n\n" +
-                        "• Android Settings, emergency calling, keyboards, and device maintenance remain accessible.\n" +
-                        "• If your device reboots, the persisted deadline is re-evaluated on startup and due apps are restored.\n" +
-                        "• In Device Owner mode, a device administrator can always manage device policy through standard Android enterprise recovery tools.",
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { showRecoveryInfo = false }) {
-                    Text("Close", color = palette.primaryText)
-                }
-            },
-        )
     }
 }

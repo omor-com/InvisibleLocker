@@ -30,4 +30,13 @@ object HistoryRoute
 object SettingsRoute
 
 @Serializable
-object CapabilityStatusRoute
+object PermissionCenterRoute
+
+@Serializable
+object BackgroundReliabilityRoute
+
+@Serializable
+object LauncherIntegrationRoute
+
+@Serializable
+object UninstallProtectionRoute

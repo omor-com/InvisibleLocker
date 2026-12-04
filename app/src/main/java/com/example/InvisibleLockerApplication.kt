@@ -5,8 +5,10 @@ import com.example.core.database.InvisibleLockerDatabase
 import com.example.core.datastore.UserPreferencesRepository
 import com.example.core.time.Clock
 import com.example.core.time.SystemClockImpl
+import com.example.data.repository.RoomPermissionStatusRepository
 import com.example.data.repository.RoomSessionRepository
 import com.example.data.repository.RoomVaultRepository
+import com.example.domain.repository.PermissionStatusRepository
 import com.example.domain.repository.SessionRepository
 import com.example.domain.repository.VaultRepository
 import com.example.platform.alarms.AndroidTimerScheduler
@@ -33,11 +35,18 @@ class AppContainer(application: Application) {
     val sessionRepository: SessionRepository = RoomSessionRepository(
         sessionDao = database.lockSessionDao(),
     )
+    val permissionStatusRepository: PermissionStatusRepository = RoomPermissionStatusRepository(
+        dao = database.permissionStatusDao(),
+    )
     val installedAppRepository: InstalledAppRepository = AndroidInstalledAppRepository(application)
-    val capabilityChecker: CapabilityChecker = AndroidCapabilityChecker(application)
+    val capabilityChecker: CapabilityChecker = AndroidCapabilityChecker(
+        context = application,
+        clock = clock,
+    )
     val enforcementController: PackageEnforcementController = AndroidPackageEnforcementController(
         context = application,
         installedAppRepository = installedAppRepository,
+        capabilityChecker = capabilityChecker,
     )
     val timerScheduler: TimerScheduler = AndroidTimerScheduler(application)
     val notificationController: NotificationController = AndroidNotificationController(application)
@@ -48,6 +57,7 @@ class AppContainer(application: Application) {
         enforcementController = enforcementController,
         timerScheduler = timerScheduler,
         notificationController = notificationController,
+        permissionStatusRepository = permissionStatusRepository,
         preferencesRepository = preferencesRepository,
         clock = clock,
     )

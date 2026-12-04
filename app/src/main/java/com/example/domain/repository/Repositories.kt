@@ -2,6 +2,7 @@ package com.example.domain.repository
 
 import com.example.core.model.PackageOperationStatus
 import com.example.domain.model.LockSession
+import com.example.domain.model.PermissionStatusRecord
 import com.example.domain.model.SessionAppResult
 import com.example.domain.model.VaultAppItem
 import com.example.domain.model.VaultSummary
@@ -14,7 +15,7 @@ interface VaultRepository {
     suspend fun getVault(vaultId: String): VaultSummary?
     suspend fun createVault(name: String): Result<VaultSummary>
     suspend fun renameVault(vaultId: String, newName: String): Result<Unit>
-    suspend fun deleteEmptyVault(vaultId: String): Result<Unit>
+    suspend fun deleteVault(vaultId: String): Result<Unit>
     suspend fun setVaultApps(vaultId: String, selectedApps: List<Pair<String, String>>): Result<Unit>
     suspend fun removeAppFromVault(vaultId: String, packageName: String): Result<Unit>
     suspend fun updateVaultAppOperationState(
@@ -36,4 +37,9 @@ interface SessionRepository {
     suspend fun saveSessionWithResults(session: LockSession, results: List<SessionAppResult>)
     suspend fun upsertSession(session: LockSession)
     suspend fun upsertAppResult(result: SessionAppResult)
+}
+
+interface PermissionStatusRepository {
+    fun observePermissionStatuses(): Flow<List<PermissionStatusRecord>>
+    suspend fun upsertPermissionStatuses(statuses: List<PermissionStatusRecord>)
 }

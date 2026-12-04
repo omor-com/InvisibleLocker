@@ -25,8 +25,8 @@ data class VaultEntity(
     ],
     indices = [
         Index(value = ["vaultId"]),
-        // Version 1 rule: each package belongs to at most one vault to avoid overlapping sessions.
-        Index(value = ["packageName"], unique = true),
+        // V2: Non-unique index allows independent per-vault app lists; SessionCoordinator prevents overlapping active sessions.
+        Index(value = ["packageName"]),
     ],
 )
 data class VaultAppEntity(
@@ -37,6 +37,7 @@ data class VaultAppEntity(
     val originalState: String,
     val lockerChangedState: String,
     val operationStatus: String,
+    val addedAt: Long = 0L,
 )
 
 @Entity(
@@ -60,6 +61,7 @@ data class LockSessionEntity(
     val lastObservedClockMillis: Long = startedAtEpochMillis,
     val createdAt: Long,
     val updatedAt: Long,
+    val scheduledStartEpochMillis: Long? = null,
 )
 
 @Entity(
@@ -90,4 +92,15 @@ data class SessionAppResultEntity(
     val finalStatus: String,
     val lastErrorCode: String? = null,
     val updatedAt: Long,
+    val blockingStatus: String = "PENDING",
+    val restorationStatus: String = "PENDING",
+    val lastCheckedAt: Long = 0L,
+)
+
+@Entity(tableName = "permission_statuses")
+data class PermissionStatusEntity(
+    @PrimaryKey val id: String,
+    val permissionName: String,
+    val currentStatus: String,
+    val lastVerifiedAt: Long,
 )

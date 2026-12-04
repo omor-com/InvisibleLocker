@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.core.i18n.LocalAppStrings
 import com.example.core.model.SessionStatus
 import com.example.core.time.TimerCalculator
 import com.example.domain.model.LockSession
@@ -50,6 +51,7 @@ fun HistoryScreen(
     onOpenActiveSession: (String) -> Unit,
 ) {
     val palette = LocalMonochromePalette.current
+    val strings = LocalAppStrings.current
     var expandedSessionId by remember { mutableStateOf<String?>(null) }
 
     Box(
@@ -67,13 +69,13 @@ fun HistoryScreen(
         ) {
             item {
                 Text(
-                    text = "History",
+                    text = strings.historyTitle,
                     style = MaterialTheme.typography.displaySmall,
                     color = palette.primaryText,
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Local record of session deadlines, enforcement modes, and per-package restoration verification.",
+                    text = "Local record of session start/end times, duration, guard mode, and per-app restoration results.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = palette.secondaryText,
                 )
@@ -85,27 +87,31 @@ fun HistoryScreen(
                     EmptyStatePanel(
                         icon = Icons.Outlined.History,
                         title = "No sessions recorded",
-                        body = "Completed, active, and failed lock sessions will appear here with per-app restoration results.",
+                        body = "Completed, active, and recovered focus sessions will appear here with per-app restoration status.",
                     )
                 }
             } else {
                 items(sessions, key = { it.id }) { session ->
                     val isExpanded = expandedSessionId == session.id
                     val needsAttention = session.status in setOf(
-                        SessionStatus.RESTORATION_REQUIRED,
-                        SessionStatus.RECOVERY_REQUIRED,
-                        SessionStatus.RESTORE_RETRY,
+                        SessionStatus.RECOVERING,
+                        SessionStatus.RESTORING,
+                        SessionStatus.FAILED,
                     )
+                    val isActive = session.status == SessionStatus.ACTIVE_LOCK
                     val icon = when (session.status) {
                         SessionStatus.COMPLETED -> Icons.Outlined.CheckCircle
                         SessionStatus.ACTIVE_LOCK -> Icons.Outlined.Lock
                         else -> Icons.Outlined.WarningAmber
                     }
+                    val durationMinutes = ((session.deadlineEpochMillis - session.startedAtEpochMillis) / 60_000L)
+                        .toInt()
+                        .coerceAtLeast(1)
 
                     MonochromeCard(
-                        elevated = session.status == SessionStatus.ACTIVE_LOCK || needsAttention,
+                        elevated = isActive || needsAttention,
                         onClick = {
-                            if (session.status == SessionStatus.ACTIVE_LOCK) {
+                            if (isActive) {
                                 onOpenActiveSession(session.id)
                             } else {
                                 expandedSessionId = if (isExpanded) null else session.id
@@ -125,7 +131,7 @@ fun HistoryScreen(
                                     color = palette.primaryText,
                                 )
                                 Text(
-                                    text = "${session.appCount} app(s) • ${session.enforcementMode.shortLabel}",
+                                    text = "${session.appCount} app(s) • ${TimerCalculator.formatDurationHuman(durationMinutes)} • ${session.enforcementMode.shortLabel}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = palette.secondaryText,
                                 )
@@ -134,13 +140,13 @@ fun HistoryScreen(
                             StatusChip(
                                 label = session.status.name.replace('_', ' '),
                                 icon = icon,
-                                inverted = needsAttention || session.status == SessionStatus.ACTIVE_LOCK,
+                                inverted = needsAttention || isActive,
                             )
                         }
 
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = "Started: ${TimerCalculator.formatShortDateTime(session.startedAtEpochMillis)}",
+                            text = "Start: ${TimerCalculator.formatShortDateTime(session.startedAtEpochMillis)}",
                             style = MaterialTheme.typography.bodySmall,
                             color = palette.secondaryText,
                         )
@@ -151,7 +157,7 @@ fun HistoryScreen(
                         )
                         session.completedAtEpochMillis?.let { doneAt ->
                             Text(
-                                text = "Completed: ${TimerCalculator.formatShortDateTime(doneAt)}",
+                                text = "Ended: ${TimerCalculator.formatShortDateTime(doneAt)}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = palette.secondaryText,
                             )
@@ -178,7 +184,7 @@ fun HistoryScreen(
                             )
                         }
 
-                        if (session.appResults.isNotEmpty() && session.status != SessionStatus.ACTIVE_LOCK) {
+                        if (session.appResults.isNotEmpty() && !isActive) {
                             Spacer(modifier = Modifier.height(6.dp))
                             TextButton(
                                 onClick = {
@@ -218,7 +224,7 @@ fun HistoryScreen(
                                         }
                                     }
                                     Text(
-                                        text = appRes.finalStatus.name,
+                                        text = "${appRes.blockingStatus} / ${appRes.restorationStatus}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = palette.primaryText,
                                     )

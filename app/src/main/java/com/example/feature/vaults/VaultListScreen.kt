@@ -25,11 +25,15 @@ import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.core.i18n.LocalAppStrings
 import com.example.core.time.TimerCalculator
 import com.example.domain.model.VaultDisplayStatus
 import com.example.domain.model.VaultSummary
@@ -59,8 +64,10 @@ fun VaultListScreen(
     onOpenLockedSession: (String) -> Unit,
 ) {
     val palette = LocalMonochromePalette.current
+    val strings = LocalAppStrings.current
     var showCreateDialog by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<VaultSummary?>(null) }
+    var deleteTarget by remember { mutableStateOf<VaultSummary?>(null) }
 
     Box(
         modifier = Modifier
@@ -77,13 +84,13 @@ fun VaultListScreen(
         ) {
             item {
                 Text(
-                    text = "Vaults",
+                    text = strings.navVaults,
                     style = MaterialTheme.typography.displaySmall,
                     color = palette.primaryText,
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Each app can belong to one vault in Version 1 to prevent overlapping timers.",
+                    text = "Each vault maintains its own app list and timer settings.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = palette.secondaryText,
                 )
@@ -95,8 +102,8 @@ fun VaultListScreen(
                     EmptyStatePanel(
                         icon = Icons.Outlined.FolderOpen,
                         title = "No vaults yet",
-                        body = "Create a named vault, choose launchable apps, and lock them with a persisted countdown.",
-                        actionLabel = "Create First Vault",
+                        body = "Create a named vault, choose launchable apps, and start a persisted focus session.",
+                        actionLabel = strings.createVault,
                         actionTestTag = "vaults_empty_create_button",
                         onAction = { showCreateDialog = true },
                     )
@@ -176,26 +183,30 @@ fun VaultListScreen(
                                         tint = palette.secondaryText,
                                     )
                                 }
-                                if (vault.apps.isEmpty()) {
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    IconButton(
-                                        onClick = { onDeleteVault(vault.id) },
-                                        modifier = Modifier
-                                            .size(48.dp)
-                                            .testTag("delete_vault_${vault.id}"),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.DeleteOutline,
-                                            contentDescription = "Delete empty vault ${vault.name}",
-                                            tint = palette.secondaryText,
-                                        )
-                                    }
+                                Spacer(modifier = Modifier.width(4.dp))
+                                IconButton(
+                                    onClick = {
+                                        if (vault.apps.isEmpty()) {
+                                            onDeleteVault(vault.id)
+                                        } else {
+                                            deleteTarget = vault
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("delete_vault_${vault.id}"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.DeleteOutline,
+                                        contentDescription = "Delete ${vault.name}",
+                                        tint = palette.secondaryText,
+                                    )
                                 }
                             }
                         } else {
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
-                                text = "Editing disabled until restoration completes.",
+                                text = "Editing disabled until session completes or recovers.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = palette.secondaryText,
                             )
@@ -220,7 +231,7 @@ fun VaultListScreen(
 
     if (showCreateDialog) {
         VaultNameDialog(
-            title = "Create Vault",
+            title = strings.createVault,
             confirmLabel = "Create",
             onDismiss = { showCreateDialog = false },
             onConfirm = { name ->
@@ -239,6 +250,38 @@ fun VaultListScreen(
             onConfirm = { newName ->
                 renameTarget = null
                 onRenameVault(target.id, newName)
+            },
+        )
+    }
+
+    deleteTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            containerColor = palette.surface,
+            titleContentColor = palette.primaryText,
+            textContentColor = palette.secondaryText,
+            title = { Text("Delete \"${target.name}\"?") },
+            text = {
+                Text("This removes the vault and its ${target.apps.size} app selection(s). Your installed apps themselves are never modified.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        deleteTarget = null
+                        onDeleteVault(target.id)
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.primaryText,
+                        contentColor = palette.background,
+                    ),
+                ) {
+                    Text("Delete")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) {
+                    Text("Cancel", color = palette.secondaryText)
+                }
             },
         )
     }

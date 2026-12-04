@@ -7,6 +7,7 @@ import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
 import com.example.data.entity.LockSessionEntity
+import com.example.data.entity.PermissionStatusEntity
 import com.example.data.entity.SessionAppResultEntity
 import com.example.data.entity.VaultAppEntity
 import com.example.data.entity.VaultEntity
@@ -44,11 +45,8 @@ interface VaultDao {
     @Query("SELECT * FROM vault_apps WHERE vaultId = :vaultId ORDER BY appLabelSnapshot COLLATE NOCASE ASC")
     suspend fun getVaultApps(vaultId: String): List<VaultAppEntity>
 
-    @Query("SELECT * FROM vault_apps WHERE packageName = :packageName LIMIT 1")
-    suspend fun findVaultAppByPackage(packageName: String): VaultAppEntity?
-
-    @Insert(onConflict = OnConflictStrategy.ABORT)
-    suspend fun insertVaultApp(app: VaultAppEntity)
+    @Query("SELECT * FROM vault_apps WHERE packageName = :packageName")
+    suspend fun findVaultAppsByPackage(packageName: String): List<VaultAppEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertVaultApps(apps: List<VaultAppEntity>)
@@ -89,16 +87,16 @@ interface LockSessionDao {
     suspend fun getAllSessions(): List<LockSessionEntity>
 
     @Query(
-        "SELECT * FROM lock_sessions WHERE status IN ('VALIDATING', 'APPLYING_LOCK', 'ACTIVE_LOCK', 'RESTORING', 'PARTIALLY_APPLIED', 'RECOVERY_REQUIRED', 'RESTORE_RETRY', 'RESTORATION_REQUIRED') ORDER BY createdAt DESC"
+        "SELECT * FROM lock_sessions WHERE status IN ('VALIDATING', 'APPLYING_BLOCK', 'APPLYING_LOCK', 'ACTIVE_LOCK', 'RECOVERING', 'RESTORING', 'PARTIALLY_APPLIED', 'RECOVERY_REQUIRED', 'RESTORE_RETRY', 'RESTORATION_REQUIRED') ORDER BY createdAt DESC"
     )
     fun observePendingOrActiveSessions(): Flow<List<LockSessionEntity>>
 
     @Query(
-        "SELECT * FROM lock_sessions WHERE status IN ('VALIDATING', 'APPLYING_LOCK', 'ACTIVE_LOCK', 'RESTORING', 'PARTIALLY_APPLIED', 'RECOVERY_REQUIRED', 'RESTORE_RETRY', 'RESTORATION_REQUIRED') ORDER BY createdAt DESC"
+        "SELECT * FROM lock_sessions WHERE status IN ('VALIDATING', 'APPLYING_BLOCK', 'APPLYING_LOCK', 'ACTIVE_LOCK', 'RECOVERING', 'RESTORING', 'PARTIALLY_APPLIED', 'RECOVERY_REQUIRED', 'RESTORE_RETRY', 'RESTORATION_REQUIRED') ORDER BY createdAt DESC"
     )
     suspend fun getPendingOrActiveSessions(): List<LockSessionEntity>
 
-    @Query("SELECT * FROM lock_sessions WHERE vaultId = :vaultId AND status IN ('VALIDATING', 'APPLYING_LOCK', 'ACTIVE_LOCK', 'RESTORING', 'PARTIALLY_APPLIED', 'RECOVERY_REQUIRED', 'RESTORE_RETRY', 'RESTORATION_REQUIRED') LIMIT 1")
+    @Query("SELECT * FROM lock_sessions WHERE vaultId = :vaultId AND status IN ('VALIDATING', 'APPLYING_BLOCK', 'APPLYING_LOCK', 'ACTIVE_LOCK', 'RECOVERING', 'RESTORING', 'PARTIALLY_APPLIED', 'RECOVERY_REQUIRED', 'RESTORE_RETRY', 'RESTORATION_REQUIRED') LIMIT 1")
     suspend fun getActiveSessionForVault(vaultId: String): LockSessionEntity?
 
     @Query("SELECT * FROM lock_sessions WHERE id = :sessionId")
@@ -135,4 +133,16 @@ interface LockSessionDao {
             upsertAppResults(results)
         }
     }
+}
+
+@Dao
+interface PermissionStatusDao {
+    @Query("SELECT * FROM permission_statuses ORDER BY id ASC")
+    fun observeAllStatuses(): Flow<List<PermissionStatusEntity>>
+
+    @Query("SELECT * FROM permission_statuses ORDER BY id ASC")
+    suspend fun getAllStatuses(): List<PermissionStatusEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertStatuses(statuses: List<PermissionStatusEntity>)
 }

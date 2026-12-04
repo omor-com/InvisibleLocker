@@ -5,15 +5,19 @@ import com.example.core.model.PackageOperationStatus
 import com.example.core.model.SessionStatus
 import com.example.core.time.Clock
 import com.example.data.dao.LockSessionDao
+import com.example.data.dao.PermissionStatusDao
 import com.example.data.dao.VaultDao
 import com.example.data.entity.LockSessionEntity
+import com.example.data.entity.PermissionStatusEntity
 import com.example.data.entity.SessionAppResultEntity
 import com.example.data.entity.VaultAppEntity
 import com.example.data.entity.VaultEntity
 import com.example.domain.model.LockSession
+import com.example.domain.model.PermissionStatusRecord
 import com.example.domain.model.SessionAppResult
 import com.example.domain.model.VaultAppItem
 import com.example.domain.model.VaultSummary
+import com.example.domain.repository.PermissionStatusRepository
 import com.example.domain.repository.SessionRepository
 import com.example.domain.repository.VaultRepository
 import kotlinx.coroutines.flow.Flow
@@ -111,14 +115,10 @@ class RoomVaultRepository(
         return Result.success(Unit)
     }
 
-    override suspend fun deleteEmptyVault(vaultId: String): Result<Unit> {
+    override suspend fun deleteVault(vaultId: String): Result<Unit> {
         val activeSession = sessionDao.getActiveSessionForVault(vaultId)
         if (activeSession != null) {
             return Result.failure(IllegalStateException("Cannot delete a vault while it has an active or pending session."))
-        }
-        val apps = vaultDao.getVaultApps(vaultId)
-        if (apps.isNotEmpty()) {
-            return Result.failure(IllegalStateException("Only empty vaults can be deleted. Remove all apps first."))
         }
         vaultDao.deleteVaultById(vaultId)
         return Result.success(Unit)
@@ -135,18 +135,8 @@ class RoomVaultRepository(
         vaultDao.getVaultById(vaultId)
             ?: return Result.failure(NoSuchElementException("Vault not found."))
 
-        // Enforce Version 1 single-vault package uniqueness before committing.
+        val now = clock.nowMillis()
         val distinctApps = selectedApps.distinctBy { it.first }
-        for ((packageName, _) in distinctApps) {
-            val existing = vaultDao.findVaultAppByPackage(packageName)
-            if (existing != null && existing.vaultId != vaultId) {
-                val otherVaultName = vaultDao.getVaultById(existing.vaultId)?.name ?: "another vault"
-                return Result.failure(
-                    IllegalStateException("$packageName already belongs to \"$otherVaultName\". Remove it there first."),
-                )
-            }
-        }
-
         val currentByPackage = vaultDao.getVaultApps(vaultId).associateBy { it.packageName }
         val newEntities = distinctApps.map { (pkg, label) ->
             val prev = currentByPackage[pkg]
@@ -155,12 +145,13 @@ class RoomVaultRepository(
                 vaultId = vaultId,
                 packageName = pkg,
                 appLabelSnapshot = label,
-                originalState = prev?.originalState ?: "UNMODIFIED",
+                originalState = prev?.originalState ?: "VISIBLE",
                 lockerChangedState = prev?.lockerChangedState ?: "NONE",
                 operationStatus = PackageOperationStatus.READY.name,
+                addedAt = prev?.addedAt?.takeIf { it > 0L } ?: now,
             )
         }
-        vaultDao.replaceVaultApps(vaultId, newEntities, clock.nowMillis())
+        vaultDao.replaceVaultApps(vaultId, newEntities, now)
         return Result.success(Unit)
     }
 
@@ -273,6 +264,36 @@ class RoomSessionRepository(
     }
 }
 
+class RoomPermissionStatusRepository(
+    private val dao: PermissionStatusDao,
+) : PermissionStatusRepository {
+    override fun observePermissionStatuses(): Flow<List<PermissionStatusRecord>> {
+        return dao.observeAllStatuses().map { list ->
+            list.map {
+                PermissionStatusRecord(
+                    id = it.id,
+                    permissionName = it.permissionName,
+                    currentStatus = it.currentStatus,
+                    lastVerifiedAt = it.lastVerifiedAt,
+                )
+            }
+        }
+    }
+
+    override suspend fun upsertPermissionStatuses(statuses: List<PermissionStatusRecord>) {
+        dao.upsertStatuses(
+            statuses.map {
+                PermissionStatusEntity(
+                    id = it.id,
+                    permissionName = it.permissionName,
+                    currentStatus = it.currentStatus,
+                    lastVerifiedAt = it.lastVerifiedAt,
+                )
+            },
+        )
+    }
+}
+
 private fun VaultEntity.toDomain(apps: List<VaultAppItem>, activeSession: LockSession?): VaultSummary {
     return VaultSummary(
         id = id,
@@ -295,14 +316,11 @@ private fun VaultAppEntity.toDomain(): VaultAppItem {
         originalState = originalState,
         lockerChangedState = lockerChangedState,
         operationStatus = status,
+        addedAt = addedAt,
     )
 }
 
 private fun LockSessionEntity.toDomain(appResults: List<SessionAppResult>): LockSession {
-    val sessionStatus = SessionStatus.entries.firstOrNull { it.name == status }
-        ?: SessionStatus.RECOVERY_REQUIRED
-    val mode = EnforcementMode.entries.firstOrNull { it.name == enforcementMode }
-        ?: EnforcementMode.LAUNCHER_VAULT
     return LockSession(
         id = id,
         vaultId = vaultId,
@@ -310,13 +328,14 @@ private fun LockSessionEntity.toDomain(appResults: List<SessionAppResult>): Lock
         startedAtEpochMillis = startedAtEpochMillis,
         deadlineEpochMillis = deadlineEpochMillis,
         completedAtEpochMillis = completedAtEpochMillis,
-        status = sessionStatus,
-        enforcementMode = mode,
+        status = SessionStatus.fromPersisted(status),
+        enforcementMode = EnforcementMode.fromPersisted(enforcementMode),
         appCount = appCount,
         errorSummary = errorSummary,
         lastObservedClockMillis = lastObservedClockMillis,
         createdAt = createdAt,
         updatedAt = updatedAt,
+        scheduledStartEpochMillis = scheduledStartEpochMillis,
         appResults = appResults,
     )
 }
@@ -336,6 +355,7 @@ private fun LockSession.toEntity(): LockSessionEntity {
         lastObservedClockMillis = lastObservedClockMillis,
         createdAt = createdAt,
         updatedAt = updatedAt,
+        scheduledStartEpochMillis = scheduledStartEpochMillis,
     )
 }
 
@@ -355,6 +375,9 @@ private fun SessionAppResultEntity.toDomain(): SessionAppResult {
         finalStatus = status,
         lastErrorCode = lastErrorCode,
         updatedAt = updatedAt,
+        blockingStatus = blockingStatus,
+        restorationStatus = restorationStatus,
+        lastCheckedAt = lastCheckedAt,
     )
 }
 
@@ -372,5 +395,8 @@ private fun SessionAppResult.toEntity(): SessionAppResultEntity {
         finalStatus = finalStatus.name,
         lastErrorCode = lastErrorCode,
         updatedAt = updatedAt,
+        blockingStatus = blockingStatus,
+        restorationStatus = restorationStatus,
+        lastCheckedAt = lastCheckedAt,
     )
 }

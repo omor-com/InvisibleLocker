@@ -15,7 +15,7 @@ import org.junit.Test
 class VaultDomainLogicTest {
 
     @Test
-    fun `vault summary derives locked and editable states accurately`() {
+    fun `vault summary derives locked restoring and needs-attention states accurately`() {
         val readyVault = VaultSummary(
             id = "v1",
             name = "Focus",
@@ -27,7 +27,7 @@ class VaultDomainLogicTest {
                     vaultId = "v1",
                     packageName = "com.example.chat",
                     appLabel = "Chat",
-                    originalState = "UNMODIFIED",
+                    originalState = "VISIBLE_UNBLOCKED",
                     lockerChangedState = "NONE",
                     operationStatus = PackageOperationStatus.READY,
                 ),
@@ -45,7 +45,7 @@ class VaultDomainLogicTest {
             deadlineEpochMillis = 60_000L,
             completedAtEpochMillis = null,
             status = SessionStatus.ACTIVE_LOCK,
-            enforcementMode = EnforcementMode.LAUNCHER_VAULT,
+            enforcementMode = EnforcementMode.ACCESSIBILITY_BLOCK,
             appCount = 1,
             errorSummary = null,
             lastObservedClockMillis = 1000L,
@@ -56,10 +56,31 @@ class VaultDomainLogicTest {
         assertEquals(VaultDisplayStatus.LOCKED, lockedVault.displayStatus)
         assertFalse(lockedVault.isEditable)
 
-        val attentionVault = readyVault.copy(
-            activeSession = activeSession.copy(status = SessionStatus.RESTORATION_REQUIRED),
+        val restoringVault = readyVault.copy(
+            activeSession = activeSession.copy(status = SessionStatus.RESTORING),
         )
-        assertEquals(VaultDisplayStatus.NEEDS_ATTENTION, attentionVault.displayStatus)
-        assertFalse(attentionVault.isEditable)
+        assertEquals(VaultDisplayStatus.RESTORING, restoringVault.displayStatus)
+        assertFalse(restoringVault.isEditable)
+
+        val recoveringVault = readyVault.copy(
+            activeSession = activeSession.copy(status = SessionStatus.RECOVERING),
+        )
+        assertEquals(VaultDisplayStatus.NEEDS_ATTENTION, recoveringVault.displayStatus)
+        assertFalse(recoveringVault.isEditable)
+    }
+
+    @Test
+    fun `V1 persisted enforcement modes and session statuses map safely to V2`() {
+        assertEquals(EnforcementMode.ACCESSIBILITY_BLOCK, EnforcementMode.fromPersisted("LAUNCHER_VAULT"))
+        assertEquals(EnforcementMode.ACCESSIBILITY_BLOCK, EnforcementMode.fromPersisted("DEVICE_OWNER_SUSPEND"))
+        assertEquals(EnforcementMode.LAUNCHER_AND_ACCESSIBILITY, EnforcementMode.fromPersisted("LAUNCHER_AND_ACCESSIBILITY"))
+
+        assertEquals(SessionStatus.APPLYING_BLOCK, SessionStatus.fromPersisted("APPLYING_LOCK"))
+        assertEquals(SessionStatus.RESTORING, SessionStatus.fromPersisted("PARTIALLY_APPLIED"))
+        assertEquals(SessionStatus.RECOVERING, SessionStatus.fromPersisted("RECOVERY_REQUIRED"))
+        assertEquals(SessionStatus.RECOVERING, SessionStatus.fromPersisted("RESTORATION_REQUIRED"))
+        assertEquals(SessionStatus.RECOVERING, SessionStatus.fromPersisted("RESTORE_RETRY"))
+        assertEquals(SessionStatus.FAILED, SessionStatus.fromPersisted("FAILED_VALIDATION"))
+        assertEquals(SessionStatus.COMPLETED, SessionStatus.fromPersisted("COMPLETED"))
     }
 }

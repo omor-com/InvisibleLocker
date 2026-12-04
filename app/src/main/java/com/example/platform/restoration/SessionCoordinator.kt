@@ -10,6 +10,7 @@ import com.example.core.time.TimerPresets
 import com.example.domain.model.LockSession
 import com.example.domain.model.SessionAppResult
 import com.example.domain.model.VaultSummary
+import com.example.domain.repository.PermissionStatusRepository
 import com.example.domain.repository.SessionRepository
 import com.example.domain.repository.VaultRepository
 import com.example.platform.alarms.TimerScheduler
@@ -28,6 +29,7 @@ class SessionCoordinator(
     private val enforcementController: PackageEnforcementController,
     private val timerScheduler: TimerScheduler,
     private val notificationController: NotificationController,
+    private val permissionStatusRepository: PermissionStatusRepository? = null,
     private val preferencesRepository: UserPreferencesRepository? = null,
     private val clock: Clock,
 ) {
@@ -37,6 +39,7 @@ class SessionCoordinator(
         vaultId: String,
         durationMinutes: Int,
         mode: EnforcementMode,
+        scheduledStartEpochMillis: Long? = null,
     ): Result<LockSession> = stateMutex.withLock {
         if (durationMinutes < TimerPresets.MIN_DURATION_MINUTES || durationMinutes > TimerPresets.MAX_DURATION_MINUTES) {
             return Result.failure(IllegalArgumentException("Duration must be between 1 minute and 7 days."))
@@ -47,29 +50,50 @@ class SessionCoordinator(
         if (vault.apps.isEmpty()) {
             return Result.failure(IllegalStateException("Add at least one app to the vault before starting a timer."))
         }
+
         val existingActive = sessionRepository.getActiveSessionForVault(vaultId)
         if (existingActive != null) {
             return Result.failure(IllegalStateException("This vault already has an active or pending session."))
         }
 
-        // Never silently downgrade a requested strict mode.
-        val capabilities = capabilityChecker.inspectCapabilities()
-        val modeStatus = capabilities.statusForMode(mode)
-        if (modeStatus.name != "AVAILABLE") {
+        // Prevent duplicate / overlapping active sessions across multiple vaults for the same package.
+        val activeSessions = sessionRepository.getPendingOrActiveSessions()
+        val busyPackages = activeSessions
+            .flatMap { it.appResults.map { res -> res.packageName } }
+            .toSet()
+        val overlap = vault.apps.firstOrNull { it.packageName in busyPackages }
+        if (overlap != null) {
             return Result.failure(
-                IllegalStateException("${mode.shortLabel} is ${modeStatus.label.lowercase()} on this device. Choose an available mode."),
+                IllegalStateException("${overlap.appLabel} is already in another active session."),
+            )
+        }
+
+        // Validate permissions honestly without faking availability.
+        val capabilities = capabilityChecker.inspectCapabilities()
+        permissionStatusRepository?.upsertPermissionStatuses(capabilityChecker.buildPermissionStatusRecords())
+        if (!capabilities.accessibilityServiceEnabled && mode == EnforcementMode.ACCESSIBILITY_BLOCK) {
+            return Result.failure(
+                IllegalStateException("Accessibility Service must be enabled in Permission Center before starting App Guard."),
+            )
+        }
+        if (mode == EnforcementMode.LAUNCHER_AND_ACCESSIBILITY &&
+            !capabilities.accessibilityServiceEnabled && !capabilities.customLauncherDefault
+        ) {
+            return Result.failure(
+                IllegalStateException("Enable Accessibility Service or set Invisible Locker Home as default launcher before starting."),
             )
         }
 
         val now = clock.nowMillis()
-        val deadline = TimerCalculator.calculateDeadline(now, durationMinutes * 60_000L)
+        val effectiveStart = scheduledStartEpochMillis?.takeIf { it > now } ?: now
+        val deadline = TimerCalculator.calculateDeadline(effectiveStart, durationMinutes * 60_000L)
         val sessionId = UUID.randomUUID().toString()
 
         var session = LockSession(
             id = sessionId,
             vaultId = vault.id,
             vaultNameSnapshot = vault.name,
-            startedAtEpochMillis = now,
+            startedAtEpochMillis = effectiveStart,
             deadlineEpochMillis = deadline,
             completedAtEpochMillis = null,
             status = SessionStatus.VALIDATING,
@@ -79,19 +103,20 @@ class SessionCoordinator(
             lastObservedClockMillis = now,
             createdAt = now,
             updatedAt = now,
+            scheduledStartEpochMillis = scheduledStartEpochMillis?.takeIf { it > now },
         )
         sessionRepository.upsertSession(session)
 
-        // Transition to APPLYING_LOCK
-        session = session.copy(status = SessionStatus.APPLYING_LOCK, updatedAt = clock.nowMillis())
+        // Transition to APPLYING_BLOCK
+        session = session.copy(status = SessionStatus.APPLYING_BLOCK, updatedAt = clock.nowMillis())
         sessionRepository.upsertSession(session)
 
         val appliedResults = mutableListOf<SessionAppResult>()
-        val modifiedPairs = mutableListOf<Pair<String, String>>() // vaultAppId to originalState
         var failureReason: String? = null
 
         for (app in vault.apps) {
-            val applyResult = enforcementController.applyLock(app.packageName, mode)
+            val applyResult = enforcementController.applyBlock(app.packageName, mode)
+            val checkedAt = clock.nowMillis()
             val resultRow = SessionAppResult(
                 id = UUID.randomUUID().toString(),
                 sessionId = sessionId,
@@ -104,12 +129,14 @@ class SessionCoordinator(
                 restoreVerified = false,
                 finalStatus = applyResult.status,
                 lastErrorCode = applyResult.errorCode,
-                updatedAt = clock.nowMillis(),
+                updatedAt = checkedAt,
+                blockingStatus = if (applyResult.verified) "ACTIVE" else "FAILED",
+                restorationStatus = "PENDING",
+                lastCheckedAt = checkedAt,
             )
             appliedResults.add(resultRow)
 
             if (applyResult.verified) {
-                modifiedPairs.add(app.id to applyResult.originalState)
                 vaultRepository.updateVaultAppOperationState(
                     id = app.id,
                     originalState = applyResult.originalState,
@@ -123,21 +150,17 @@ class SessionCoordinator(
         }
 
         if (failureReason != null || appliedResults.none { it.suspendVerified }) {
-            // Partial or full failure -> rollback ONLY operations successfully applied by this session.
-            val partialSession = session.copy(
-                status = SessionStatus.PARTIALLY_APPLIED,
-                errorSummary = failureReason ?: "No selected apps could be locked.",
-                updatedAt = clock.nowMillis(),
-            )
-            sessionRepository.saveSessionWithResults(partialSession, appliedResults)
-
-            val rolledBackSession = rollbackModifiedPackages(
-                session = partialSession,
+            val failedSession = rollbackModifiedPackages(
+                session = session.copy(
+                    status = SessionStatus.RESTORING,
+                    errorSummary = failureReason ?: "No selected apps could be protected.",
+                    updatedAt = clock.nowMillis(),
+                ),
                 vault = vault,
                 results = appliedResults,
             )
             return Result.failure(
-                IllegalStateException(rolledBackSession.errorSummary ?: "Lock could not be verified and was rolled back."),
+                IllegalStateException(failedSession.errorSummary ?: "Session validation failed."),
             )
         }
 
@@ -154,21 +177,9 @@ class SessionCoordinator(
     suspend fun reconcileActiveSessions(maxRetriesExceeded: Boolean = false) = stateMutex.withLock {
         val pending = sessionRepository.getPendingOrActiveSessions()
         val now = clock.nowMillis()
+        permissionStatusRepository?.upsertPermissionStatuses(capabilityChecker.buildPermissionStatusRecords())
 
         for (session in pending) {
-            val authorityOk = enforcementController.isAuthorityIntact(session.enforcementMode)
-            if (!authorityOk && session.status == SessionStatus.ACTIVE_LOCK) {
-                val broken = session.copy(
-                    status = SessionStatus.RECOVERY_REQUIRED,
-                    errorSummary = "Device Owner authority was removed before the deadline. Manual device settings verification may be required.",
-                    updatedAt = now,
-                )
-                sessionRepository.upsertSession(broken)
-                notifyIfEnabled(broken.vaultNameSnapshot, broken.errorSummary ?: "Authority lost", isComplete = false, restoredCount = 0)
-                continue
-            }
-
-            // Detect significant backwards clock change (> 5 minutes earlier than last observed clock)
             val clockJumpSummary = if (now + 5 * 60_000L < session.lastObservedClockMillis) {
                 "System clock moved backwards since session start; persisted deadline remains unchanged."
             } else {
@@ -176,21 +187,22 @@ class SessionCoordinator(
             }
 
             if (now >= session.deadlineEpochMillis ||
-                session.status in setOf(
-                    SessionStatus.RESTORING,
-                    SessionStatus.PARTIALLY_APPLIED,
-                    SessionStatus.RESTORE_RETRY,
-                )
+                session.status in setOf(SessionStatus.RESTORING, SessionStatus.RECOVERING)
             ) {
                 restoreSessionInternal(session.copy(errorSummary = clockJumpSummary), maxRetriesExceeded)
             } else if (session.status == SessionStatus.ACTIVE_LOCK) {
-                // Re-arm scheduler on boot/time-change/app-launch and update observed clock watermark.
+                val healthy = enforcementController.isProtectionHealthy(session.enforcementMode)
+                val updatedWarning = if (!healthy) {
+                    "Settings Guard: Protection service became unavailable during this active session."
+                } else {
+                    clockJumpSummary
+                }
                 val updatedClock = maxOf(session.lastObservedClockMillis, now)
-                if (updatedClock != session.lastObservedClockMillis || clockJumpSummary != session.errorSummary) {
+                if (updatedClock != session.lastObservedClockMillis || updatedWarning != session.errorSummary) {
                     sessionRepository.upsertSession(
                         session.copy(
                             lastObservedClockMillis = updatedClock,
-                            errorSummary = clockJumpSummary,
+                            errorSummary = updatedWarning,
                             updatedAt = now,
                         ),
                     )
@@ -207,20 +219,42 @@ class SessionCoordinator(
         return Result.success(updated)
     }
 
+    /**
+     * Post-deadline recovery path: ends and cleans up sessions ONLY after their deadline has
+     * elapsed or if restoration is stuck in RECOVERING/RESTORING/FAILED. Active running timers
+     * cannot be stopped early before `deadlineEpochMillis`.
+     */
+    suspend fun safeEndSession(sessionId: String): Result<LockSession> = stateMutex.withLock {
+        val session = sessionRepository.getSession(sessionId)
+            ?: return Result.failure(NoSuchElementException("Session not found."))
+        val now = clock.nowMillis()
+        if (session.status == SessionStatus.ACTIVE_LOCK && now < session.deadlineEpochMillis) {
+            return Result.failure(
+                IllegalStateException(
+                    "Timer is strictly locked until ${TimerCalculator.formatDateTime(session.deadlineEpochMillis)} and cannot be stopped early.",
+                ),
+            )
+        }
+        val restored = restoreSessionInternal(
+            session = session.copy(
+                errorSummary = "Recovered after timer completion.",
+            ),
+            maxRetriesExceeded = false,
+        )
+        return Result.success(restored)
+    }
+
     private suspend fun rollbackModifiedPackages(
         session: LockSession,
         vault: VaultSummary,
         results: List<SessionAppResult>,
     ): LockSession {
-        val restoring = session.copy(status = SessionStatus.RESTORING, updatedAt = clock.nowMillis())
-        sessionRepository.upsertSession(restoring)
-
         val vaultAppByPkg = vault.apps.associateBy { it.packageName }
         val updatedResults = results.map { row ->
             if (!row.suspendVerified) {
                 row
             } else {
-                val restoreRes = enforcementController.restoreLock(
+                val restoreRes = enforcementController.restoreBlock(
                     packageName = row.packageName,
                     mode = session.enforcementMode,
                     originalState = row.originalState,
@@ -228,24 +262,27 @@ class SessionCoordinator(
                 vaultAppByPkg[row.packageName]?.let { vApp ->
                     vaultRepository.updateVaultAppOperationState(
                         id = vApp.id,
-                        originalState = "UNMODIFIED",
+                        originalState = "VISIBLE_UNBLOCKED",
                         changedState = "NONE",
                         status = if (restoreRes.verified) PackageOperationStatus.READY else PackageOperationStatus.NEEDS_ATTENTION,
                     )
                 }
+                val ts = clock.nowMillis()
                 row.copy(
                     restoreAttempted = true,
                     restoreVerified = restoreRes.verified,
                     finalStatus = restoreRes.status,
                     lastErrorCode = restoreRes.errorCode ?: row.lastErrorCode,
-                    updatedAt = clock.nowMillis(),
+                    updatedAt = ts,
+                    restorationStatus = if (restoreRes.verified) "RESTORED" else "FAILED",
+                    lastCheckedAt = ts,
                 )
             }
         }
 
         val rollbackClean = updatedResults.filter { it.suspendVerified }.all { it.restoreVerified }
-        val finalSession = restoring.copy(
-            status = if (rollbackClean) SessionStatus.FAILED_VALIDATION else SessionStatus.RESTORATION_REQUIRED,
+        val finalSession = session.copy(
+            status = if (rollbackClean) SessionStatus.FAILED else SessionStatus.RECOVERING,
             completedAtEpochMillis = if (rollbackClean) clock.nowMillis() else null,
             updatedAt = clock.nowMillis(),
             appResults = updatedResults,
@@ -272,30 +309,29 @@ class SessionCoordinator(
             if (!row.suspendVerified || row.restoreVerified) {
                 row
             } else {
-                val restore = enforcementController.restoreLock(
+                val restore = enforcementController.restoreBlock(
                     packageName = row.packageName,
                     mode = session.enforcementMode,
                     originalState = row.originalState,
                 )
                 vaultAppByPkg[row.packageName]?.let { vApp ->
-                    val newStatus = if (restore.verified) {
-                        PackageOperationStatus.READY
-                    } else {
-                        PackageOperationStatus.NEEDS_ATTENTION
-                    }
                     vaultRepository.updateVaultAppOperationState(
                         id = vApp.id,
-                        originalState = if (restore.verified) "UNMODIFIED" else vApp.originalState,
-                        changedState = if (restore.verified) "NONE" else vApp.lockerChangedState,
-                        status = newStatus,
+                        originalState = "VISIBLE_UNBLOCKED",
+                        changedState = "NONE",
+                        status = if (restore.verified) PackageOperationStatus.READY else PackageOperationStatus.NEEDS_ATTENTION,
                     )
                 }
+                val ts = clock.nowMillis()
                 row.copy(
                     restoreAttempted = true,
                     restoreVerified = restore.verified,
                     finalStatus = restore.status,
                     lastErrorCode = restore.errorCode,
-                    updatedAt = clock.nowMillis(),
+                    updatedAt = ts,
+                    blockingStatus = if (restore.verified) "ENDED" else row.blockingStatus,
+                    restorationStatus = if (restore.verified) restore.status.name else "NEEDS_ATTENTION",
+                    lastCheckedAt = ts,
                 )
             }
         }
@@ -305,12 +341,12 @@ class SessionCoordinator(
 
         val finalStatus = when {
             allVerified -> SessionStatus.COMPLETED
-            maxRetriesExceeded -> SessionStatus.RESTORATION_REQUIRED
-            else -> SessionStatus.RESTORE_RETRY
+            maxRetriesExceeded -> SessionStatus.FAILED
+            else -> SessionStatus.RECOVERING
         }
 
         val errorSummary = if (allVerified) {
-            null
+            session.errorSummary?.takeIf { it.startsWith("Ended safely") }
         } else {
             val failedApps = updatedResults.filter { it.suspendVerified && !it.restoreVerified }
             "${failedApps.size} app(s) still require restoration (${failedApps.joinToString { it.appLabel }})."

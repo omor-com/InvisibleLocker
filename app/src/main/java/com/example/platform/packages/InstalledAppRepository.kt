@@ -7,6 +7,7 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
 import android.os.Build
+import android.telecom.TelecomManager
 import android.view.accessibility.AccessibilityManager
 import android.view.inputmethod.InputMethodManager
 import com.example.domain.model.InstalledAppInfo
@@ -17,6 +18,8 @@ import kotlinx.coroutines.withContext
 interface InstalledAppRepository {
     suspend fun getLaunchableApps(existingVaults: List<VaultSummary>): List<InstalledAppInfo>
     fun getProtectedPackageReason(packageName: String): String?
+    fun isDefaultEssentialPackage(packageName: String): Boolean
+    fun resolveAppLabel(packageName: String): String
     fun loadAppIcon(packageName: String): Drawable?
     fun launchApp(packageName: String): Boolean
 }
@@ -43,11 +46,10 @@ class AndroidInstalledAppRepository(
             packageManager.queryIntentActivities(launcherIntent, 0)
         }
 
-        val membershipMap = buildMap<String, Pair<String, String>> {
-            for (vault in existingVaults) {
-                for (app in vault.apps) {
-                    put(app.packageName, vault.id to vault.name)
-                }
+        val membershipMap = mutableMapOf<String, MutableList<String>>()
+        for (vault in existingVaults) {
+            for (app in vault.apps) {
+                membershipMap.getOrPut(app.packageName) { mutableListOf() }.add(vault.name)
             }
         }
 
@@ -59,16 +61,16 @@ class AndroidInstalledAppRepository(
             .distinct()
             .filter { it != context.packageName }
             .map { pkg ->
-                val label = resolveLabel(pkg)
+                val label = resolveAppLabel(pkg)
                 val reason = protectedLookup[pkg] ?: getStaticProtectedReason(pkg)
-                val membership = membershipMap[pkg]
+                val vaultsForApp = membershipMap[pkg].orEmpty()
                 InstalledAppInfo(
                     packageName = pkg,
                     label = label,
-                    isEligibleForSuspension = reason == null,
+                    isEligibleForBlocking = reason == null,
                     ineligibilityReason = reason,
-                    assignedVaultId = membership?.first,
-                    assignedVaultName = membership?.second,
+                    vaultCount = vaultsForApp.size,
+                    assignedVaultNames = vaultsForApp,
                 )
             }
             .sortedBy { it.label.lowercase() }
@@ -77,11 +79,35 @@ class AndroidInstalledAppRepository(
 
     override fun getProtectedPackageReason(packageName: String): String? {
         if (packageName == context.packageName) {
-            return "Invisible Locker cannot lock itself."
+            return "Invisible Locker cannot block itself."
         }
         val dynamicReason = computeDynamicProtectedPackages()[packageName]
         if (dynamicReason != null) return dynamicReason
         return getStaticProtectedReason(packageName)
+    }
+
+    override fun isDefaultEssentialPackage(packageName: String): Boolean {
+        if (packageName == context.packageName) return true
+        if (packageName in ALWAYS_ALLOWED_ESSENTIAL_PACKAGES) return true
+        val dynamic = computeDynamicProtectedPackages()
+        return packageName in dynamic
+    }
+
+    override fun resolveAppLabel(packageName: String): String {
+        return try {
+            val appInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                packageManager.getApplicationInfo(
+                    packageName,
+                    PackageManager.ApplicationInfoFlags.of(0),
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                packageManager.getApplicationInfo(packageName, 0)
+            }
+            packageManager.getApplicationLabel(appInfo).toString()
+        } catch (_: Exception) {
+            packageName
+        }
     }
 
     override fun loadAppIcon(packageName: String): Drawable? {
@@ -103,28 +129,37 @@ class AndroidInstalledAppRepository(
         }
     }
 
-    private fun resolveLabel(packageName: String): String {
-        return try {
-            val appInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                packageManager.getApplicationInfo(
-                    packageName,
-                    PackageManager.ApplicationInfoFlags.of(0),
-                )
-            } else {
-                @Suppress("DEPRECATION")
-                packageManager.getApplicationInfo(packageName, 0)
-            }
-            packageManager.getApplicationLabel(appInfo).toString()
-        } catch (_: Exception) {
-            packageName
-        }
-    }
-
     private fun computeDynamicProtectedPackages(): Map<String, String> {
         val protected = mutableMapOf<String, String>()
-        protected[context.packageName] = "Invisible Locker cannot lock itself."
+        protected[context.packageName] = "Invisible Locker cannot block itself."
 
-        // Active default Home launcher
+        // Active default Phone / Caller / Dialer app (always unblocked for calls)
+        try {
+            val telecom = context.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager
+            telecom?.defaultDialerPackage?.takeIf { it.isNotBlank() }?.let { dialerPkg ->
+                protected[dialerPkg] = "Default Caller / Dialer app is exempt and cannot be blocked."
+            }
+        } catch (_: Exception) {
+            // Safe fallback below via ACTION_DIAL query
+        }
+
+        val dialIntent = Intent(Intent.ACTION_DIAL)
+        val dialResolve = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            packageManager.resolveActivity(
+                dialIntent,
+                PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong()),
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            packageManager.resolveActivity(dialIntent, PackageManager.MATCH_DEFAULT_ONLY)
+        }
+        dialResolve?.activityInfo?.packageName?.let { dialPkg ->
+            if (dialPkg != "android") {
+                protected[dialPkg] = "Default Caller / Dialer app is exempt and cannot be blocked."
+            }
+        }
+
+        // Active default Home launcher (unless it's Invisible Locker itself)
         val homeIntent = Intent(Intent.ACTION_MAIN).apply {
             addCategory(Intent.CATEGORY_HOME)
         }
@@ -138,8 +173,8 @@ class AndroidInstalledAppRepository(
             packageManager.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
         }
         homeResolve?.activityInfo?.packageName?.let { homePkg ->
-            if (homePkg != "android") {
-                protected[homePkg] = "Active home launcher is protected for safe device navigation."
+            if (homePkg != "android" && homePkg != context.packageName) {
+                protected[homePkg] = "Active home launcher is protected for safe navigation."
             }
         }
 
@@ -154,7 +189,9 @@ class AndroidInstalledAppRepository(
         am?.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
             ?.forEach { service ->
                 service.resolveInfo?.serviceInfo?.packageName?.let { accPkg ->
-                    protected[accPkg] = "Enabled accessibility service is protected."
+                    if (accPkg != context.packageName) {
+                        protected[accPkg] = "Enabled accessibility service is protected."
+                    }
                 }
             }
 
@@ -162,8 +199,11 @@ class AndroidInstalledAppRepository(
     }
 
     private fun getStaticProtectedReason(packageName: String): String? {
-        if (packageName in CRITICAL_SYSTEM_PACKAGES) {
-            return "Critical system, emergency, or installer component cannot be restricted."
+        if (packageName in ALWAYS_ALLOWED_ESSENTIAL_PACKAGES) {
+            return "Default essential (Caller, Wi-Fi, Bluetooth, Data, or Emergency) cannot be blocked."
+        }
+        if (packageName in SETTINGS_AND_INSTALLER_PACKAGES) {
+            return "System Settings & Installer are protected automatically during active strict sessions."
         }
         return try {
             val appInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -188,21 +228,97 @@ class AndroidInstalledAppRepository(
     }
 
     companion object {
-        private val CRITICAL_SYSTEM_PACKAGES = setOf(
+        /**
+         * Packages that are ALWAYS allowed & never blockable by default:
+         * SystemUI (Quick Settings: Wi-Fi, Bluetooth, Data), Bluetooth, NetworkStack,
+         * Phone/Telecom/InCallUI/Emergency, and standard Dialer apps.
+         */
+        val ALWAYS_ALLOWED_ESSENTIAL_PACKAGES = setOf(
             "android",
             "com.android.systemui",
-            "com.android.settings",
-            "com.android.packageinstaller",
-            "com.google.android.packageinstaller",
-            "com.android.permissioncontroller",
-            "com.google.android.permissioncontroller",
+            "com.android.bluetooth",
+            "com.google.android.bluetooth",
+            "com.android.networkstack",
+            "com.google.android.networkstack",
+            "com.android.wifi.dialog",
             "com.android.phone",
             "com.android.server.telecom",
             "com.android.emergency",
+            "com.android.incallui",
+            "com.samsung.android.incallui",
             "com.android.dialer",
             "com.google.android.dialer",
+            "com.samsung.android.dialer",
+            "com.android.contacts",
+            "com.google.android.contacts",
+            "com.samsung.android.app.contacts",
+            "com.miui.contacts",
             "com.android.stk",
             "com.android.providers.telephony",
         )
+
+        /**
+         * Settings & Package Installer apps guarded against mid-session tampering/uninstall
+         * (while explicitly allowing Wi-Fi, Bluetooth, Mobile Data, and Internet Panels inside Settings).
+         */
+        val SETTINGS_AND_INSTALLER_PACKAGES = setOf(
+            "com.android.settings",
+            "com.samsung.android.settings",
+            "com.android.packageinstaller",
+            "com.google.android.packageinstaller",
+            "com.samsung.android.packageinstaller",
+            "com.miui.packageinstaller",
+            "com.android.permissioncontroller",
+            "com.google.android.permissioncontroller",
+        )
+
+        val CRITICAL_SYSTEM_PACKAGES = ALWAYS_ALLOWED_ESSENTIAL_PACKAGES + SETTINGS_AND_INSTALLER_PACKAGES
+
+        private val SAFE_CONNECTIVITY_CLASS_TOKENS = listOf(
+            "wifi",
+            "bluetooth",
+            "mobilenetwork",
+            "networkprovider",
+            "networkdashboard",
+            "internetpanel",
+            "settingspanel",
+            "datausage",
+            "tether",
+            "hotspot",
+            "apnsettings",
+            "simsettings",
+            "simstatus",
+            "subscription",
+            "connectivity",
+        )
+
+        private val SENSITIVE_SETTINGS_CLASS_TOKENS = listOf(
+            "installedapp",
+            "manageapplications",
+            "appinfo",
+            "deviceadmin",
+            "accessibility",
+            "uninstall",
+            "packageinstaller",
+            "security",
+            "privacy",
+            "developer",
+            "homepage",
+            "backup",
+            "reset",
+        )
+
+        /**
+         * Returns true ONLY when the Settings window class is clearly a safe Wi-Fi, Bluetooth,
+         * Mobile Data, Hotspot, or Internet connectivity panel and NOT App Info / Admin / Uninstall.
+         */
+        fun isSafeConnectivitySettingsClass(className: String?): Boolean {
+            if (className.isNullOrBlank()) return false
+            val lower = className.lowercase()
+            if (SENSITIVE_SETTINGS_CLASS_TOKENS.any { lower.contains(it) }) {
+                return false
+            }
+            return SAFE_CONNECTIVITY_CLASS_TOKENS.any { lower.contains(it) }
+        }
     }
 }

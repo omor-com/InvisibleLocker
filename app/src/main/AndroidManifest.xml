@@ -10,8 +10,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!--
-        Narrow package visibility query for launchable user apps and active Home launcher.
-        Avoids broad QUERY_ALL_PACKAGES so the app remains compliant with Google Play Store policies.
+        Narrow package visibility queries for launchable user apps, active Home launcher, and Default Dialer.
+        Avoids broad QUERY_ALL_PACKAGES so the app stays compliant with Google Play Store policies.
     -->
     <queries>
         <intent>
@@ -21,6 +21,9 @@
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.HOME" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.DIAL" />
         </intent>
     </queries>
 
@@ -45,11 +48,50 @@
             </intent-filter>
         </activity>
 
+        <!-- Dedicated monochrome blocking overlay activity launched by AccessibilityService -->
+        <activity
+            android:name=".feature.blocking.BlockingActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.InvisibleLocker" />
+
+        <!-- Optional Mode B lightweight Home Screen launcher (user must explicitly choose as default) -->
+        <activity
+            android:name=".feature.launcher.LauncherActivity"
+            android:clearTaskOnLaunch="true"
+            android:exported="true"
+            android:label="@string/launcher_home_label"
+            android:launchMode="singleTask"
+            android:stateNotNeeded="true"
+            android:theme="@style/Theme.InvisibleLocker">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <!-- Accessibility Service for foreground app-launch detection during active vault sessions -->
+        <service
+            android:name=".platform.accessibility.InvisibleLockerAccessibilityService"
+            android:exported="false"
+            android:label="@string/accessibility_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config" />
+        </service>
+
+        <!-- Device Admin receiver for uninstall protection (user opt-in; never Device Owner) -->
         <receiver
             android:name=".platform.devicepolicy.LockerDeviceAdminReceiver"
             android:description="@string/device_admin_description"
             android:exported="true"
-            android:label="@string/app_name"
+            android:label="@string/device_admin_label"
             android:permission="android.permission.BIND_DEVICE_ADMIN">
             <meta-data
                 android:name="android.app.device_admin"

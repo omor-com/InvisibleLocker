@@ -20,12 +20,14 @@ data class TimerPreset(
 }
 
 object TimerPresets {
+    // V2 Preset Timers: 15m, 30m, 1h, 2h, 4h, 8h, 12h, 24h
     val defaultPresets = listOf(
         TimerPreset("15m", 15),
         TimerPreset("30m", 30),
         TimerPreset("1h", 60),
         TimerPreset("2h", 120),
-        TimerPreset("5h", 300),
+        TimerPreset("4h", 240),
+        TimerPreset("8h", 480),
         TimerPreset("12h", 720),
         TimerPreset("24h", 1440),
     )
@@ -67,6 +69,16 @@ object TimerCalculator {
             String.format(Locale.US, "%dd %02d:%02d:%02d", days, hours, minutes, seconds)
         } else {
             String.format(Locale.US, "%02d:%02d:%02d", hours, minutes, seconds)
+        }
+    }
+
+    fun formatDurationHuman(totalMinutes: Int): String {
+        val h = totalMinutes / 60
+        val m = totalMinutes % 60
+        return when {
+            h > 0 && m > 0 -> "${h}h ${m}m"
+            h > 0 -> "${h}h"
+            else -> "${m}m"
         }
     }
 

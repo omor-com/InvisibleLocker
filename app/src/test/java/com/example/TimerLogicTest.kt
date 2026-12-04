@@ -9,9 +9,9 @@ import org.junit.Test
 class TimerLogicTest {
 
     @Test
-    fun `presets cover expected durations`() {
+    fun `V2 presets cover all 8 required durations`() {
         val minutes = TimerPresets.defaultPresets.map { it.durationMinutes }
-        assertEquals(listOf(15, 30, 60, 120, 300, 720, 1440), minutes)
+        assertEquals(listOf(15, 30, 60, 120, 240, 480, 720, 1440), minutes)
     }
 
     @Test
@@ -25,7 +25,7 @@ class TimerLogicTest {
     }
 
     @Test
-    fun `deadline calculation and countdown formatting work accurately`() {
+    fun `deadline calculation, countdown, and human duration formatting work accurately`() {
         val start = 1_700_000_000_000L
         val deadline = TimerCalculator.calculateDeadline(start, 90 * 60_000L)
         assertEquals(start + 5_400_000L, deadline)
@@ -33,5 +33,9 @@ class TimerLogicTest {
         assertEquals(0L, TimerCalculator.remainingMillis(deadline, deadline + 5000L))
         assertEquals("01:30:00", TimerCalculator.formatCountdown(5_400_000L))
         assertEquals("1d 02:00:00", TimerCalculator.formatCountdown((26 * 3600) * 1000L))
+
+        assertEquals("15m", TimerCalculator.formatDurationHuman(15))
+        assertEquals("4h", TimerCalculator.formatDurationHuman(240))
+        assertEquals("1h 30m", TimerCalculator.formatDurationHuman(90))
     }
 }

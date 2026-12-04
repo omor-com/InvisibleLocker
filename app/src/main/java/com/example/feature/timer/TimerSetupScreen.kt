@@ -22,9 +22,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.AccessibilityNew
 import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -37,6 +38,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -52,13 +55,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import com.example.core.model.CapabilityItemStatus
 import com.example.core.model.CapabilityReport
 import com.example.core.model.EnforcementMode
 import com.example.core.time.TimerCalculator
 import com.example.core.time.TimerPresets
 import com.example.domain.model.VaultSummary
 import com.example.ui.components.MonochromeCard
+import com.example.ui.components.MonochromeOutlinedButton
 import com.example.ui.components.MonochromePrimaryButton
 import com.example.ui.components.StatusChip
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -73,7 +76,8 @@ fun TimerSetupScreen(
     preferredMode: EnforcementMode,
     nowEpochMillis: Long,
     onBack: () -> Unit,
-    onStartConfirmed: (durationMinutes: Int, mode: EnforcementMode) -> Unit,
+    onOpenPermissionCenter: () -> Unit,
+    onStartConfirmed: (durationMinutes: Int, mode: EnforcementMode, scheduledStartEpochMillis: Long?) -> Unit,
 ) {
     val palette = LocalMonochromePalette.current
 
@@ -81,15 +85,9 @@ fun TimerSetupScreen(
     var selectedPresetMinutes by remember(defaultTimerMinutes) { mutableIntStateOf(defaultTimerMinutes) }
     var customHoursText by remember { mutableStateOf("1") }
     var customMinutesText by remember { mutableStateOf("0") }
-    var selectedMode by remember(preferredMode, capabilities) {
-        mutableStateOf(
-            if (capabilities.statusForMode(preferredMode) == CapabilityItemStatus.AVAILABLE) {
-                preferredMode
-            } else {
-                EnforcementMode.LAUNCHER_VAULT
-            },
-        )
-    }
+    var scheduleLater by remember { mutableStateOf(false) }
+    var startDelayMinutesText by remember { mutableStateOf("15") }
+    var selectedMode by remember(preferredMode) { mutableStateOf(preferredMode) }
     var showFinalConfirmDialog by remember { mutableStateOf(false) }
 
     val customValidation = remember(customHoursText, customMinutesText) {
@@ -104,12 +102,24 @@ fun TimerSetupScreen(
         selectedPresetMinutes
     }
 
-    val modeStatus = capabilities.statusForMode(selectedMode)
+    val delayMinutes = if (scheduleLater) {
+        (startDelayMinutesText.toIntOrNull() ?: 0).coerceIn(1, 1440)
+    } else {
+        0
+    }
+    val scheduledStartMillis: Long? = if (scheduleLater) nowEpochMillis + delayMinutes * 60_000L else null
+
+    val modeReady = when (selectedMode) {
+        EnforcementMode.ACCESSIBILITY_BLOCK -> capabilities.accessibilityServiceEnabled
+        EnforcementMode.LAUNCHER_AND_ACCESSIBILITY ->
+            capabilities.accessibilityServiceEnabled || capabilities.customLauncherDefault
+    }
+
     val canProceed = vault != null &&
         vault.apps.isNotEmpty() &&
         vault.isEditable &&
         effectiveMinutes != null &&
-        modeStatus == CapabilityItemStatus.AVAILABLE
+        modeReady
 
     Scaffold(
         containerColor = palette.background,
@@ -156,6 +166,44 @@ fun TimerSetupScreen(
                     return@Column
                 }
 
+                // Missing permission warning before starting (Section 3.8)
+                if (!capabilities.accessibilityServiceEnabled || !capabilities.notificationsGranted) {
+                    MonochromeCard(elevated = true) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Outlined.AccessibilityNew,
+                                contentDescription = null,
+                                tint = palette.primaryText,
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = "Important Permissions Missing",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = palette.primaryText,
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = buildString {
+                                if (!capabilities.accessibilityServiceEnabled) {
+                                    append("• Accessibility Service is off (required for App Guard).\n")
+                                }
+                                if (!capabilities.notificationsGranted) {
+                                    append("• Notifications are off (alerts won't display when the session ends).")
+                                }
+                            }.trim(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.secondaryText,
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        MonochromeOutlinedButton(
+                            text = "Open Permission Center",
+                            onClick = onOpenPermissionCenter,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+
                 MonochromeCard {
                     Text(
                         text = vault.name,
@@ -164,13 +212,13 @@ fun TimerSetupScreen(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "${vault.apps.size} app(s) selected: ${vault.apps.joinToString { it.appLabel }}",
+                        text = "${vault.apps.size} app(s): ${vault.apps.joinToString { it.appLabel }}",
                         style = MaterialTheme.typography.bodySmall,
                         color = palette.secondaryText,
                     )
                 }
 
-                // Presets vs Custom toggle
+                // Presets + Custom
                 Column {
                     Text(
                         text = "Duration",
@@ -271,15 +319,70 @@ fun TimerSetupScreen(
                     }
                 }
 
-                // Exact deadline preview
+                // Optional scheduled start
+                MonochromeCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Icon(Icons.Outlined.Schedule, contentDescription = null, tint = palette.primaryText)
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column {
+                                Text("Schedule Start Later", style = MaterialTheme.typography.titleSmall, color = palette.primaryText)
+                                Text("Optional delay before blocking activates", style = MaterialTheme.typography.bodySmall, color = palette.secondaryText)
+                            }
+                        }
+                        Switch(
+                            checked = scheduleLater,
+                            onCheckedChange = { scheduleLater = it },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = palette.background,
+                                checkedTrackColor = palette.primaryText,
+                                uncheckedThumbColor = palette.secondaryText,
+                                uncheckedTrackColor = palette.elevatedSurface,
+                                uncheckedBorderColor = palette.divider,
+                            ),
+                        )
+                    }
+                    if (scheduleLater) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        OutlinedTextField(
+                            value = startDelayMinutesText,
+                            onValueChange = { if (it.length <= 4) startDelayMinutesText = it.filter(Char::isDigit) },
+                            label = { Text("Start after (minutes)") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = palette.primaryText,
+                                unfocusedBorderColor = palette.divider,
+                                focusedTextColor = palette.primaryText,
+                                unfocusedTextColor = palette.primaryText,
+                                cursorColor = palette.primaryText,
+                            ),
+                        )
+                    }
+                }
+
                 if (effectiveMinutes != null) {
+                    val effectiveStart = scheduledStartMillis ?: nowEpochMillis
                     val previewDeadline = TimerCalculator.calculateDeadline(
-                        nowEpochMillis,
+                        effectiveStart,
                         effectiveMinutes * 60_000L,
                     )
                     MonochromeCard(elevated = true) {
+                        if (scheduledStartMillis != null) {
+                            Text(
+                                text = "STARTS: ${TimerCalculator.formatDateTime(effectiveStart)}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = palette.secondaryText,
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                        }
                         Text(
-                            text = "EXACT LOCAL UNLOCK TIME",
+                            text = "EXACT COMPLETION TIME",
                             style = MaterialTheme.typography.labelSmall,
                             color = palette.secondaryText,
                         )
@@ -289,29 +392,24 @@ fun TimerSetupScreen(
                             style = MaterialTheme.typography.titleMedium.copy(fontFamily = JetBrainsMonoFontFamily),
                             color = palette.primaryText,
                         )
-                        if (!capabilities.exactAlarmAccessAvailable) {
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = "Exact alarm permission is unavailable; automatic restoration relies on WorkManager and may experience Android Doze delays.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = palette.secondaryText,
-                            )
-                        }
                     }
                 }
 
-                // Enforcement mode selection (no silent downgrade)
+                // Guard mode selection
                 Column {
                     Text(
-                        text = "Enforcement Mode",
+                        text = "Protection Mode",
                         style = MaterialTheme.typography.titleMedium,
                         color = palette.primaryText,
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     EnforcementMode.entries.forEach { mode ->
-                        val status = capabilities.statusForMode(mode)
-                        val available = status == CapabilityItemStatus.AVAILABLE
                         val isSelected = selectedMode == mode
+                        val available = when (mode) {
+                            EnforcementMode.ACCESSIBILITY_BLOCK -> capabilities.accessibilityServiceEnabled
+                            EnforcementMode.LAUNCHER_AND_ACCESSIBILITY ->
+                                capabilities.accessibilityServiceEnabled || capabilities.customLauncherDefault
+                        }
 
                         Surface(
                             onClick = { selectedMode = mode },
@@ -335,13 +433,13 @@ fun TimerSetupScreen(
                                     Text(
                                         text = mode.title,
                                         style = MaterialTheme.typography.titleSmall,
-                                        color = if (available) palette.primaryText else palette.disabled,
+                                        color = palette.primaryText,
                                         modifier = Modifier.weight(1f),
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     StatusChip(
-                                        label = status.label,
-                                        icon = if (available) Icons.Outlined.CheckCircle else Icons.Outlined.Info,
+                                        label = if (available) "Ready" else "Setup Needed",
+                                        icon = if (available) Icons.Outlined.CheckCircle else Icons.Outlined.WarningAmber,
                                         inverted = isSelected && available,
                                     )
                                 }
@@ -349,44 +447,15 @@ fun TimerSetupScreen(
                                 Text(
                                     text = mode.description,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = if (available) palette.secondaryText else palette.disabled,
+                                    color = palette.secondaryText,
                                 )
                             }
                         }
                     }
                 }
 
-                // Honest commitment & recovery disclosures
-                MonochromeCard {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Outlined.WarningAmber,
-                            contentDescription = null,
-                            tint = palette.primaryText,
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = "Before You Lock",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = palette.primaryText,
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "• Once started, this session cannot be cancelled early from the normal app UI.\n" +
-                            "• ${if (selectedMode.isSystemLevel) "Selected apps will be restricted at the Device Owner policy level until verified restoration." else "In Mode A, selected apps are hidden only from Invisible Locker's shelf; your device launcher and Android Settings remain accessible."}\n" +
-                            "• Emergency calls, Settings, and OS maintenance are never blocked.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = palette.secondaryText,
-                    )
-                }
-
                 MonochromePrimaryButton(
-                    text = if (modeStatus == CapabilityItemStatus.AVAILABLE) {
-                        "Review & Start Lock"
-                    } else {
-                        "${selectedMode.shortLabel} Unavailable"
-                    },
+                    text = if (modeReady) "Review & Start Session" else "Enable Guard in Permission Center",
                     enabled = canProceed,
                     onClick = { showFinalConfirmDialog = true },
                     icon = Icons.Outlined.Lock,
@@ -399,23 +468,24 @@ fun TimerSetupScreen(
     }
 
     if (showFinalConfirmDialog && effectiveMinutes != null) {
-        val confirmDeadline = TimerCalculator.calculateDeadline(nowEpochMillis, effectiveMinutes * 60_000L)
+        val effectiveStart = scheduledStartMillis ?: nowEpochMillis
+        val confirmDeadline = TimerCalculator.calculateDeadline(effectiveStart, effectiveMinutes * 60_000L)
         AlertDialog(
             onDismissRequest = { showFinalConfirmDialog = false },
             containerColor = palette.surface,
             titleContentColor = palette.primaryText,
             textContentColor = palette.secondaryText,
-            title = { Text("Confirm Vault Lock") },
+            title = { Text("Confirm Focus Session") },
             text = {
                 Text(
-                    text = "Lock \"${vault?.name}\" (${vault?.apps?.size ?: 0} app(s)) using ${selectedMode.shortLabel} until ${TimerCalculator.formatDateTime(confirmDeadline)}?\n\nThere is no early-unlock button in the normal UI.",
+                    text = "Activate \"${vault?.name}\" (${vault?.apps?.size ?: 0} app(s)) using ${selectedMode.shortLabel} until ${TimerCalculator.formatDateTime(confirmDeadline)}?",
                 )
             },
             confirmButton = {
                 Button(
                     onClick = {
                         showFinalConfirmDialog = false
-                        onStartConfirmed(effectiveMinutes, selectedMode)
+                        onStartConfirmed(effectiveMinutes, selectedMode, scheduledStartMillis)
                     },
                     modifier = Modifier.testTag("confirm_start_lock_button"),
                     colors = ButtonDefaults.buttonColors(
@@ -423,7 +493,7 @@ fun TimerSetupScreen(
                         contentColor = palette.background,
                     ),
                 ) {
-                    Text("Lock Now")
+                    Text("Start Session")
                 }
             },
             dismissButton = {

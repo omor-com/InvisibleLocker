@@ -38,6 +38,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -52,6 +53,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.core.i18n.LocalAppStrings
 import com.example.domain.model.InstalledAppInfo
 import com.example.domain.model.VaultSummary
 import com.example.ui.components.AppPackageIcon
@@ -70,6 +72,7 @@ fun AppSelectionScreen(
     onSaveSelection: (List<Pair<String, String>>) -> Unit,
 ) {
     val palette = LocalMonochromePalette.current
+    val strings = LocalAppStrings.current
     var searchQuery by remember { mutableStateOf("") }
     var showPackageDetails by remember { mutableStateOf(false) }
 
@@ -198,29 +201,56 @@ fun AppSelectionScreen(
                             cursorColor = palette.primaryText,
                         ),
                     )
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Default Caller/Phone, Wi-Fi, Bluetooth, Mobile Data, Emergency, Keyboards, and Active Launcher are protected by default and cannot be blocked.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.secondaryText,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = "Show package IDs",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = palette.secondaryText,
-                        )
-                        Switch(
-                            checked = showPackageDetails,
-                            onCheckedChange = { showPackageDetails = it },
-                            modifier = Modifier.testTag("toggle_package_details"),
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = palette.background,
-                                checkedTrackColor = palette.primaryText,
-                                uncheckedThumbColor = palette.secondaryText,
-                                uncheckedTrackColor = palette.elevatedSurface,
-                                uncheckedBorderColor = palette.divider,
-                            ),
-                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TextButton(
+                                onClick = {
+                                    filteredApps
+                                        .filter { it.isEligibleForBlocking }
+                                        .forEach { selectedMap[it.packageName] = it.label }
+                                },
+                                modifier = Modifier.testTag("select_all_eligible_button"),
+                            ) {
+                                Text(strings.selectAllEligible, color = palette.primaryText)
+                            }
+                            TextButton(
+                                onClick = { selectedMap.clear() },
+                                modifier = Modifier.testTag("deselect_all_button"),
+                            ) {
+                                Text(strings.deselectAll, color = palette.secondaryText)
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "IDs",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.secondaryText,
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Switch(
+                                checked = showPackageDetails,
+                                onCheckedChange = { showPackageDetails = it },
+                                modifier = Modifier.testTag("toggle_package_details"),
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = palette.background,
+                                    checkedTrackColor = palette.primaryText,
+                                    uncheckedThumbColor = palette.secondaryText,
+                                    uncheckedTrackColor = palette.elevatedSurface,
+                                    uncheckedBorderColor = palette.divider,
+                                ),
+                            )
+                        }
                     }
                 }
 
@@ -237,8 +267,7 @@ fun AppSelectionScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         items(filteredApps, key = { it.packageName }) { app ->
-                            val assignedElsewhere = app.assignedVaultId != null && app.assignedVaultId != vault?.id
-                            val canSelect = app.isEligibleForSuspension && !assignedElsewhere
+                            val canSelect = app.isEligibleForBlocking
                             val isSelected = selectedMap.containsKey(app.packageName)
 
                             Surface(
@@ -290,28 +319,24 @@ fun AppSelectionScreen(
                                                 overflow = TextOverflow.Ellipsis,
                                             )
                                         }
-                                        when {
-                                            !app.isEligibleForSuspension -> {
-                                                Text(
-                                                    text = app.ineligibilityReason ?: "Protected system package",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = palette.disabled,
-                                                )
-                                            }
-                                            assignedElsewhere -> {
-                                                Text(
-                                                    text = "Assigned to \"${app.assignedVaultName}\" (1 vault limit)",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = palette.disabled,
-                                                )
-                                            }
-                                            else -> {
-                                                Text(
-                                                    text = "Eligible",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = palette.secondaryText,
-                                                )
-                                            }
+                                        if (!app.isEligibleForBlocking) {
+                                            Text(
+                                                text = app.ineligibilityReason ?: "Protected system package",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = palette.disabled,
+                                            )
+                                        } else if (app.assignedVaultNames.isNotEmpty()) {
+                                            Text(
+                                                text = "In: ${app.assignedVaultNames.joinToString()}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = palette.secondaryText,
+                                            )
+                                        } else {
+                                            Text(
+                                                text = "Supported",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = palette.secondaryText,
+                                            )
                                         }
                                     }
                                     if (canSelect) {
@@ -332,7 +357,7 @@ fun AppSelectionScreen(
                                         )
                                     } else {
                                         StatusChip(
-                                            label = if (assignedElsewhere) "In Vault" else "Protected",
+                                            label = "Protected",
                                             icon = Icons.Outlined.Info,
                                         )
                                     }
