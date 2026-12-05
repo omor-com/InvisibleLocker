@@ -33,8 +33,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -53,6 +51,7 @@ import com.example.core.model.SessionStatus
 import com.example.core.time.TimerCalculator
 import com.example.domain.model.LockSession
 import com.example.platform.devicepolicy.LockerDeviceAdminReceiver
+import com.example.ui.components.ChipTone
 import com.example.ui.components.MonochromeCard
 import com.example.ui.components.MonochromeOutlinedButton
 import com.example.ui.components.MonochromePrimaryButton
@@ -66,9 +65,7 @@ fun UninstallProtectionScreen(
     integrityWarnings: List<IntegrityWarning>,
     capabilities: CapabilityReport,
     nowEpochMillis: Long,
-    blockSettingsDuringSession: Boolean,
     language: AppLanguage,
-    onToggleBlockSettings: (Boolean) -> Unit,
     onRetryRestoration: (String) -> Unit,
     onRefresh: () -> Unit,
     onOpenPermissionCenter: () -> Unit,
@@ -126,12 +123,12 @@ fun UninstallProtectionScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item {
-                    MonochromeCard(elevated = true) {
+                    MonochromeCard(elevated = true, accentColor = palette.primaryAccent) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Outlined.Shield, contentDescription = null, tint = palette.primaryText)
+                            Icon(Icons.Outlined.Shield, contentDescription = null, tint = palette.primaryAccent)
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(
-                                text = if (isBn) "কঠোর সেশন, ডিভাইস অ্যাডমিন ও সেটিংস লক" else "Strict Timer, Device Admin & Settings Lock",
+                                text = if (isBn) "বাধ্যতামূলক সেটিংস ও আনইনস্টল সুরক্ষা" else "Mandatory Settings & Uninstall Protection",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = palette.primaryText,
                             )
@@ -139,13 +136,13 @@ fun UninstallProtectionScreen(
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
                             text = if (isBn) {
-                                "• কঠোর টাইমার: সেশন শুরু হয়ে গেলে নির্ধারিত সময় শেষ হওয়ার আগে কোনোভাবেই টাইমার বাতিল বা বন্ধ করা যাবে না।\n" +
-                                    "• ডিভাইস অ্যাডমিন সুরক্ষা: সক্রিয় থাকলে কেউ সরাসরি ইনভিজিবল লকার আনইনস্টল করতে পারবে না।\n" +
-                                    "• সেটিংস ও আনইনস্টলার লক: সেশন চলাকালীন সেটিংস ও অ্যাপ ডিলিট স্ক্রিন ব্লক থাকবে, তবে ওয়াই-ফাই, ব্লুটুথ, মোবাইল ডাটা, কলার অ্যাপ ও জরুরি কল সবসময় খোলা থাকবে।"
+                                "• কঠোর টাইমার: সেশন শুরু হলে সময় শেষ না হওয়া পর্যন্ত কোনোভাবেই তা বন্ধ করা যাবে না।\n" +
+                                    "• ডিভাইস অ্যাডমিন সুরক্ষা: সক্রিয় থাকা বাধ্যতামূলক, যাতে কেউ সরাসরি ইনভিজিবল লকার আনইনস্টল করতে না পারে।\n" +
+                                    "• বাধ্যতামূলক সেটিংস লক: প্রতিটি টাইমার চলাকালীন সেটিংস ও অ্যাপ আনইনস্টলার স্বয়ংক্রিয়ভাবে লক থাকবে (বন্ধ করার কোনো সুইচ নেই)। তবে ওয়াই-ফাই, ব্লুটুথ, মোবাইল ডাটা ও কলিং সবসময় খোলা থাকবে।"
                             } else {
-                                "• Strict Unbreakable Timer: Once a session starts, the timer cannot be cancelled or ended early before the deadline.\n" +
-                                    "• Device Admin Guard: Prevents casual or accidental uninstallation of Invisible Locker.\n" +
-                                    "• Mid-Session Settings Lock: Locks Android Settings and App Uninstaller during active sessions while keeping Wi-Fi, Bluetooth, Mobile Data, Default Caller/Phone, Emergency Calls, and Keyboards accessible by default."
+                                "• Strict Unbreakable Timer: Once a session starts, it cannot be cancelled or stopped early before deadline.\n" +
+                                    "• Mandatory Device Admin Guard: Required before session start to block casual app uninstallation.\n" +
+                                    "• Always-On Mid-Session Settings Lock: Android Settings, Role/Default-Home Switcher, and Package Installer are ALWAYS locked during every active timer (Wi-Fi, Bluetooth, Data, and Calls stay accessible)."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = palette.secondaryText,
@@ -155,7 +152,10 @@ fun UninstallProtectionScreen(
 
                 // Device Admin card
                 item {
-                    MonochromeCard(elevated = !capabilities.deviceAdminEnabled) {
+                    MonochromeCard(
+                        elevated = !capabilities.deviceAdminEnabled,
+                        accentColor = if (capabilities.deviceAdminEnabled) palette.successAccent else palette.dangerAccent,
+                    ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -165,7 +165,11 @@ fun UninstallProtectionScreen(
                                 modifier = Modifier.weight(1f),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Icon(Icons.Outlined.AdminPanelSettings, contentDescription = null, tint = palette.primaryText)
+                                Icon(
+                                    Icons.Outlined.AdminPanelSettings,
+                                    contentDescription = null,
+                                    tint = if (capabilities.deviceAdminEnabled) palette.successAccent else palette.dangerAccent,
+                                )
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Column {
                                     Text(
@@ -177,7 +181,7 @@ fun UninstallProtectionScreen(
                                         text = if (capabilities.deviceAdminEnabled) {
                                             if (isBn) "সক্রিয় আছে — অ্যাপ সরাসরি ডিলিট করা যাবে না।" else "Active — Invisible Locker cannot be uninstalled directly."
                                         } else {
-                                            if (isBn) "বন্ধ আছে — অ্যাপ ডিলিট প্রতিরোধ করতে চালু করুন।" else "Inactive — Activate to prevent deleting Invisible Locker."
+                                            if (isBn) "বন্ধ আছে — টাইমার শুরুর আগে চালু করা আবশ্যক।" else "Inactive — Required before starting any focus timer."
                                         },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = palette.secondaryText,
@@ -186,9 +190,10 @@ fun UninstallProtectionScreen(
                             }
                             Spacer(modifier = Modifier.width(8.dp))
                             StatusChip(
-                                label = if (capabilities.deviceAdminEnabled) "ACTIVE" else "OFF",
+                                label = if (capabilities.deviceAdminEnabled) "ACTIVE" else "REQUIRED",
                                 icon = Icons.Outlined.AdminPanelSettings,
-                                inverted = capabilities.deviceAdminEnabled,
+                                inverted = true,
+                                tone = if (capabilities.deviceAdminEnabled) ChipTone.SUCCESS else ChipTone.DANGER,
                             )
                         }
                         Spacer(modifier = Modifier.height(10.dp))
@@ -222,9 +227,9 @@ fun UninstallProtectionScreen(
                     }
                 }
 
-                // Mid-session Settings Lock toggle
+                // Always-ON Settings Lock Status Card (no toggle)
                 item {
-                    MonochromeCard {
+                    MonochromeCard(accentColor = palette.successAccent) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -232,39 +237,26 @@ fun UninstallProtectionScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = if (isBn) "সেশন চলাকালীন সেটিংস ও আনইনস্টলার লক" else "Lock Settings & Uninstaller in Session",
+                                    text = if (isBn) "সেশন চলাকালীন সেটিংস লক" else "Mid-Session Settings & Uninstaller Lock",
                                     style = MaterialTheme.typography.titleSmall,
                                     color = palette.primaryText,
                                 )
                                 Text(
-                                    text = if (hasRunningStrictSession && blockSettingsDuringSession) {
-                                        if (isBn) "সক্রিয় টাইমার চলাকালীন এটি বন্ধ করা যাবে না।" else "Locked ON while an active timer is running."
-                                    } else if (isBn) {
-                                        "ওয়াই-ফাই, ব্লুটুথ, ডাটা ও কলার অ্যাপ সবসময় অনুমোদিত থাকবে।"
+                                    text = if (isBn) {
+                                        "সর্বদা চালু — কোনো টাইমার চালু থাকলে সেটিংস ও অ্যাপ আনইনস্টলার ব্লক থাকে।"
                                     } else {
-                                        "Wi-Fi, Bluetooth, Mobile Data, and Default Caller remain allowed."
+                                        "Always Enforced — Settings, Home-Role switcher & Installer are locked on every timer."
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = palette.secondaryText,
                                 )
                             }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Switch(
-                                checked = blockSettingsDuringSession,
-                                onCheckedChange = { wantEnabled ->
-                                    if (!hasRunningStrictSession || wantEnabled) {
-                                        onToggleBlockSettings(wantEnabled)
-                                    }
-                                },
-                                enabled = !hasRunningStrictSession || !blockSettingsDuringSession,
-                                modifier = Modifier.testTag("protection_block_settings_switch"),
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = palette.background,
-                                    checkedTrackColor = palette.primaryText,
-                                    uncheckedThumbColor = palette.secondaryText,
-                                    uncheckedTrackColor = palette.elevatedSurface,
-                                    uncheckedBorderColor = palette.divider,
-                                ),
+                            Spacer(modifier = Modifier.width(8.dp))
+                            StatusChip(
+                                label = "ALWAYS ON",
+                                icon = Icons.Outlined.Lock,
+                                inverted = true,
+                                tone = ChipTone.SUCCESS,
                             )
                         }
                     }
@@ -272,9 +264,9 @@ fun UninstallProtectionScreen(
 
                 if (integrityWarnings.isNotEmpty()) {
                     item {
-                        MonochromeCard(elevated = true) {
+                        MonochromeCard(elevated = true, accentColor = palette.warningAccent) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Outlined.WarningAmber, contentDescription = null, tint = palette.primaryText)
+                                Icon(Icons.Outlined.WarningAmber, contentDescription = null, tint = palette.warningAccent)
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Text(
                                     text = if (isBn) "সক্রিয় সতর্কবার্তা" else "Detected Integrity Warnings",
@@ -320,7 +312,7 @@ fun UninstallProtectionScreen(
                                 Spacer(modifier = Modifier.height(8.dp))
                                 if (isStillLocked) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Outlined.Lock, contentDescription = null, tint = palette.primaryText)
+                                        Icon(Icons.Outlined.Lock, contentDescription = null, tint = palette.primaryAccent)
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
                                             text = "${session.vaultNameSnapshot} • ${TimerCalculator.formatCountdown(remaining)}",
@@ -361,13 +353,11 @@ fun UninstallProtectionScreen(
                             text = if (isBn) {
                                 "১. সকল চলমান টাইমার স্বাভাবিকভাবে শেষ হওয়া পর্যন্ত অপেক্ষা করুন।\n" +
                                     "২. সেশন শেষ হলে ডিভাইস অ্যাডমিন (Device Admin) নিষ্ক্রিয় করুন।\n" +
-                                    "৩. প্রয়োজনে অ্যাক্সেসিবিলিটি সার্ভিস ও হোম লঞ্চার স্বাভাবিক করুন।\n" +
-                                    "৪. এরপর সেটিংস থেকে অ্যাপটি আনইনস্টল করতে পারবেন।"
+                                    "৩. এরপর সেটিংস থেকে অ্যাপটি আনইনস্টল করতে পারবেন।"
                             } else {
                                 "1. Wait until every active timer countdown completes.\n" +
                                     "2. Deactivate Invisible Locker in Security -> Device Admin apps.\n" +
-                                    "3. Turn off Accessibility App Guard and restore your original Home launcher if used.\n" +
-                                    "4. Uninstall normally from Android Settings."
+                                    "3. Uninstall normally from Android Settings."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = palette.secondaryText,

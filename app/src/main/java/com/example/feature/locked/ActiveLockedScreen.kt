@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -18,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.WarningAmber
@@ -40,13 +43,14 @@ import com.example.core.model.IntegrityWarning
 import com.example.core.model.SessionStatus
 import com.example.core.time.TimerCalculator
 import com.example.domain.model.LockSession
+import com.example.ui.components.ChipTone
 import com.example.ui.components.MonochromeCard
 import com.example.ui.components.MonochromePrimaryButton
 import com.example.ui.components.StatusChip
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalMonochromePalette
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ActiveLockedScreen(
     session: LockSession?,
@@ -64,7 +68,7 @@ fun ActiveLockedScreen(
         contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
             TopAppBar(
-                title = { Text(session?.vaultNameSnapshot ?: "Locked Vault") },
+                title = { Text(session?.vaultNameSnapshot ?: "Focus Session") },
                 navigationIcon = {
                     IconButton(
                         onClick = onBack,
@@ -115,10 +119,11 @@ fun ActiveLockedScreen(
                     if (integrityWarnings.isNotEmpty() && session.status == SessionStatus.ACTIVE_LOCK) {
                         MonochromeCard(
                             elevated = true,
+                            accentColor = palette.warningAccent,
                             onClick = onOpenPermissionCenter,
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Outlined.WarningAmber, contentDescription = null, tint = palette.primaryText)
+                                Icon(Icons.Outlined.WarningAmber, contentDescription = null, tint = palette.warningAccent)
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = integrityWarnings.first().titleEn,
@@ -140,20 +145,25 @@ fun ActiveLockedScreen(
                         label = if (isScheduledWait) "Scheduled" else session.status.name.replace('_', ' '),
                         icon = Icons.Outlined.Lock,
                         inverted = true,
+                        tone = ChipTone.PRIMARY,
                     )
-                    Spacer(modifier = Modifier.height(24.dp))
+                    Spacer(modifier = Modifier.height(22.dp))
 
                     Text(
                         text = TimerCalculator.formatCountdown(remaining),
                         style = MaterialTheme.typography.displayLarge,
-                        color = palette.primaryText,
+                        color = palette.primaryAccent,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.testTag("active_locked_countdown"),
                     )
 
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
-                        text = if (isScheduledWait) "Session starts soon" else "Vault strictly locked until countdown ends",
+                        text = if (isScheduledWait) {
+                            "Session starts soon"
+                        } else {
+                            "Allowlist active — only selected apps + essentials open"
+                        },
                         style = MaterialTheme.typography.titleMedium,
                         color = palette.primaryText,
                         textAlign = TextAlign.Center,
@@ -166,14 +176,14 @@ fun ActiveLockedScreen(
                         textAlign = TextAlign.Center,
                     )
 
-                    Spacer(modifier = Modifier.height(28.dp))
+                    Spacer(modifier = Modifier.height(24.dp))
 
-                    MonochromeCard(elevated = true) {
+                    MonochromeCard(elevated = true, accentColor = palette.primaryAccent) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Text("Vault", style = MaterialTheme.typography.bodyMedium, color = palette.secondaryText)
+                            Text("Profile", style = MaterialTheme.typography.bodyMedium, color = palette.secondaryText)
                             Text(session.vaultNameSnapshot, style = MaterialTheme.typography.titleSmall, color = palette.primaryText)
                         }
                         Spacer(modifier = Modifier.height(8.dp))
@@ -181,8 +191,8 @@ fun ActiveLockedScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Text("Blocked apps", style = MaterialTheme.typography.bodyMedium, color = palette.secondaryText)
-                            Text("${session.appCount}", style = MaterialTheme.typography.titleSmall, color = palette.primaryText)
+                            Text("Allowed apps", style = MaterialTheme.typography.bodyMedium, color = palette.secondaryText)
+                            Text("${session.appCount}", style = MaterialTheme.typography.titleSmall, color = palette.successAccent)
                         }
                         Spacer(modifier = Modifier.height(8.dp))
                         Row(
@@ -192,6 +202,21 @@ fun ActiveLockedScreen(
                             Text("Guard mode", style = MaterialTheme.typography.bodyMedium, color = palette.secondaryText)
                             Text(session.enforcementMode.shortLabel, style = MaterialTheme.typography.titleSmall, color = palette.primaryText)
                         }
+                        if (session.appResults.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                session.appResults.forEach { app ->
+                                    StatusChip(
+                                        label = app.appLabel,
+                                        icon = Icons.Outlined.CheckCircle,
+                                        tone = ChipTone.SUCCESS,
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(14.dp))
@@ -199,7 +224,7 @@ fun ActiveLockedScreen(
                     if (session.status in setOf(SessionStatus.RECOVERING, SessionStatus.FAILED) ||
                         (session.status == SessionStatus.ACTIVE_LOCK && nowEpochMillis >= session.deadlineEpochMillis)
                     ) {
-                        MonochromeCard {
+                        MonochromeCard(accentColor = palette.warningAccent) {
                             Text(
                                 text = session.errorSummary ?: "Session deadline reached; tap below to verify restoration.",
                                 style = MaterialTheme.typography.bodyMedium,
@@ -216,9 +241,9 @@ fun ActiveLockedScreen(
                             )
                         }
                     } else if (session.status == SessionStatus.COMPLETED) {
-                        MonochromeCard {
+                        MonochromeCard(accentColor = palette.successAccent) {
                             Text(
-                                text = "Session completed and all apps restored.",
+                                text = "Session completed and all apps unlocked.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = palette.primaryText,
                             )

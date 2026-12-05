@@ -1,6 +1,7 @@
 package com.example.platform.devicepolicy
 
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.app.ActivityManager
 import android.app.AlarmManager
 import android.app.admin.DevicePolicyManager
 import android.app.role.RoleManager
@@ -61,23 +62,35 @@ class AndroidCapabilityChecker(
             false
         }
 
+        val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        val isBgRestricted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            try {
+                activityManager?.isBackgroundRestricted == true
+            } catch (_: Exception) {
+                false
+            }
+        } else {
+            false
+        }
+        val backgroundUnrestricted = batteryOptIgnored && !isBgRestricted
+
         val customLauncherDefault = isCustomLauncherDefault()
 
         val reasons = buildList {
             if (!accessibilityEnabled) {
-                add("Accessibility Service is disabled. App-launch and Settings blocking require Invisible Locker App Guard in Android Accessibility Settings.")
+                add("Accessibility Service is disabled. Allowlist blocking and mandatory Settings lock require Invisible Locker App Guard.")
             }
             if (!deviceAdminEnabled) {
-                add("Device Admin uninstall protection is inactive. Enable it in Permission Center so Invisible Locker cannot be deleted casually.")
+                add("Device Admin uninstall protection is inactive. Required before starting a session so the app cannot be deleted during a timer.")
             }
             if (!notificationsGranted) {
-                add("Notification permission is off. Alerts for session completion and protection warnings will not appear.")
+                add("Notification permission is off. Required for active Keep-Alive timer supervision and session alerts.")
+            }
+            if (!backgroundUnrestricted) {
+                add("Optional (Recommended): Battery Unrestricted / Background usage is not enabled. Setting App Info -> Battery -> Unrestricted helps prevent Android from stopping AccessibilityService.")
             }
             if (!exactAlarmGranted) {
-                add("Exact alarm access is not granted. Deadline restoration falls back to inexact alarms and WorkManager, which Android Doze may delay.")
-            }
-            if (!batteryOptIgnored) {
-                add("Battery optimization is active for Invisible Locker. Some OEMs may pause background services aggressively.")
+                add("Exact alarm access is not granted. Deadline restoration falls back to WorkManager, which Doze may delay.")
             }
         }
 
@@ -87,6 +100,7 @@ class AndroidCapabilityChecker(
             notificationsGranted = notificationsGranted,
             exactAlarmAccessAvailable = exactAlarmGranted,
             batteryOptimizationIgnored = batteryOptIgnored,
+            backgroundUnrestricted = backgroundUnrestricted,
             customLauncherDefault = customLauncherDefault,
             packageVisibilityConfigured = true,
             bootRecoveryAvailable = true,
@@ -117,15 +131,15 @@ class AndroidCapabilityChecker(
                 lastVerifiedAt = now,
             ),
             PermissionStatusRecord(
-                id = "exact_alarm",
-                permissionName = "Exact Alarms",
-                currentStatus = if (report.exactAlarmAccessAvailable) "GRANTED" else "FALLBACK_WORKMANAGER",
+                id = "battery_optimization",
+                permissionName = "Battery Unrestricted & Background",
+                currentStatus = if (report.backgroundUnrestricted) "UNRESTRICTED" else "RESTRICTED_OR_OPTIMIZED",
                 lastVerifiedAt = now,
             ),
             PermissionStatusRecord(
-                id = "battery_optimization",
-                permissionName = "Battery Optimization",
-                currentStatus = if (report.batteryOptimizationIgnored) "UNRESTRICTED" else "OPTIMIZED",
+                id = "exact_alarm",
+                permissionName = "Exact Alarms",
+                currentStatus = if (report.exactAlarmAccessAvailable) "GRANTED" else "FALLBACK_WORKMANAGER",
                 lastVerifiedAt = now,
             ),
             PermissionStatusRecord(

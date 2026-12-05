@@ -52,6 +52,7 @@ import com.example.core.i18n.LocalAppStrings
 import com.example.core.model.AppLanguage
 import com.example.core.model.CapabilityReport
 import com.example.core.model.LauncherMode
+import com.example.ui.components.ChipTone
 import com.example.ui.components.MonochromeCard
 import com.example.ui.components.MonochromeOutlinedButton
 import com.example.ui.components.MonochromePrimaryButton
@@ -125,33 +126,37 @@ fun LauncherIntegrationScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item {
-                    MonochromeCard(elevated = true) {
+                    MonochromeCard(
+                        elevated = true,
+                        accentColor = if (capabilities.customLauncherDefault) palette.successAccent else palette.primaryAccent,
+                    ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                Icon(Icons.Outlined.Home, contentDescription = null, tint = palette.primaryText)
+                                Icon(Icons.Outlined.Home, contentDescription = null, tint = palette.primaryAccent)
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Text(
-                                    text = if (isBn) "হোম লঞ্চার অবস্থা" else "Default Home Status",
+                                    text = if (isBn) "ফোকাস হোম লঞ্চার" else "Focus Home Launcher Status",
                                     style = MaterialTheme.typography.titleMedium,
                                     color = palette.primaryText,
                                 )
                             }
                             StatusChip(
-                                label = if (capabilities.customLauncherDefault) "Invisible Home Active" else "System Launcher",
+                                label = if (capabilities.customLauncherDefault) "Focus Home Default" else "System Launcher",
                                 icon = if (capabilities.customLauncherDefault) Icons.Outlined.CheckCircle else Icons.Outlined.Info,
                                 inverted = capabilities.customLauncherDefault,
+                                tone = if (capabilities.customLauncherDefault) ChipTone.SUCCESS else ChipTone.NEUTRAL,
                             )
                         }
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
                             text = if (isBn) {
-                                "অ্যাক্সেসিবিলিটি সার্ভিস আপনার বর্তমান ফোনের লঞ্চার থেকে অ্যাপের আইকন মুছে ফেলতে পারে না। আইকন লুকাতে চাইলে ইনভিজিবল লকারের ঐচ্ছিক মোড B হোম লঞ্চার ব্যবহার করতে পারেন।"
+                                "মোড B নির্বাচন করলে টাইমার শুরুর আগে Invisible Locker Home-কে ডিফল্ট লঞ্চার সেট করতে হবে। সেশন চলাকালীন হোম স্ক্রিনে শুধুমাত্র অনুমোদিত অ্যাপ ও জরুরি শর্টকাট দেখাবে এবং টাইমার শেষ না হওয়া পর্যন্ত পরিবর্তন করা যাবে না।"
                             } else {
-                                "AccessibilityService cannot remove icons from third-party launchers. Choose Mode A to keep your current launcher with launch blocking, or optionally adopt Mode B's lightweight monochrome Home launcher to hide active vault apps from your Home drawer."
+                                "In Mode B, Invisible Locker Home must be set as Default Launcher before starting a timer. During the session, Home switches into Dedicated Focus Mode displaying ONLY your allowed apps + Call/Wi-Fi/BT shortcuts and locks launcher switching until deadline."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = palette.secondaryText,
@@ -171,7 +176,7 @@ fun LauncherIntegrationScreen(
                             color = if (selected) palette.elevatedSurface else palette.surface,
                             border = BorderStroke(
                                 width = if (selected) 2.dp else 1.dp,
-                                color = if (selected) palette.primaryText else palette.divider,
+                                color = if (selected) palette.primaryAccent else palette.divider,
                             ),
                         ) {
                             Column(modifier = Modifier.padding(16.dp)) {
@@ -190,6 +195,7 @@ fun LauncherIntegrationScreen(
                                         label = if (selected) "Selected" else "Available",
                                         icon = Icons.Outlined.CheckCircle,
                                         inverted = selected,
+                                        tone = if (selected) ChipTone.PRIMARY else ChipTone.NEUTRAL,
                                     )
                                 }
                                 Spacer(modifier = Modifier.height(8.dp))
@@ -213,9 +219,9 @@ fun LauncherIntegrationScreen(
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = if (isBn) {
-                                "আপনি যেকোনো সময় Android Home Settings থেকে আপনার আগের ডিফল্ট লঞ্চারে ফিরে যেতে পারবেন।"
+                                "কোনো সেশন না চললে আপনি যেকোনো সময় সিস্টেম হোম সেটিংস থেকে আগের লঞ্চারে ফিরে যেতে পারবেন।"
                             } else {
-                                "You can switch freely between Invisible Locker Home and your original launcher at any time via Android Home Settings."
+                                "When no focus timer is running, you can switch freely between Invisible Locker Home and your original launcher."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = palette.secondaryText,

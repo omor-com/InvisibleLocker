@@ -1,51 +1,34 @@
-# Test Report — Invisible Locker V2
+# Test Report — Invisible Locker V3
 
 ## 1. Build Verification (Executed)
 - **Full Debug APK Build (`compile_applet`)**: **PASSED**
-  - Verified Kotlin compilation, Jetpack Compose UI, KSP Room v2 (`MIGRATION_1_2`) code generation, Navigation Compose `@Serializable` route processing, Device Admin (`LockerDeviceAdminReceiver`) manifest + XML policy merging, resource merging (`values` + `values-bn` + adaptive launcher icons + bundled fonts), and AndroidManifest validation.
+  - Verified Kotlin compilation, vibrant animated Jetpack Compose V3 UI, KSP Room v2 (`MIGRATION_1_2`) code generation, Navigation Compose `@Serializable` route processing, `SessionKeepAliveService` (`specialUse` FGS) & `LockerDeviceAdminReceiver` manifest merging, bilingual resources (`values` + `values-bn`), and adaptive launcher icon packaging.
 
 ---
 
-## 2. Executed Local JVM Unit Tests (PASSED)
+## 2. Executed Local Unit & Robolectric Tests (20 / 20 PASSED)
 Command executed cleanly in this build environment:
 ```bash
-gradle :app:testDebugUnitTest \
-  --tests "com.example.TimerLogicTest" \
-  --tests "com.example.VaultDomainLogicTest" \
-  --tests "com.example.SessionCoordinatorTest" \
-  --tests "com.example.ProtectionExemptionTest" \
-  --tests "com.example.ExampleUnitTest"
+gradle :app:testDebugUnitTest --no-daemon
 ```
 
 | Test Suite | Tests | Result | Verified Behaviors |
 | --- | --- | --- | --- |
-| `TimerLogicTest` | 3 | **PASSED** | All 8 V2 presets (`15m, 30m, 1h, 2h, 4h, 8h, 12h, 24h`), custom hours/minutes min/max validation, deadline calculation, countdown & duration formatting |
-| `VaultDomainLogicTest` | 2 | **PASSED** | Vault display states (`READY`, `LOCKED`, `RESTORING`, `NEEDS_ATTENTION`), editability rules, and V1->V2 `EnforcementMode` / `SessionStatus` `fromPersisted()` mappings |
-| `SessionCoordinatorTest` | 6 | **PASSED** | Refuses starting App Guard when AccessibilityService is disabled; prevents overlapping active sessions across multiple vaults containing the same package; rolls back partial failures cleanly to `FAILED`; supports `scheduledStartEpochMillis` and missing/uninstalled apps on restoration; transitions incomplete restorations (`RECOVERING` -> `FAILED`); detects mid-session guard loss (Settings Guard), **rejects early `safeEndSession()` before `deadlineEpochMillis`**, and restores cleanly after `deadlineEpochMillis` |
-| `ProtectionExemptionTest` | 3 | **PASSED** | Verifies Wi-Fi, Bluetooth, Mobile Data, Hotspot/Tethering, and Internet panels stay allowed; verifies Settings Home, App Info, Manage Applications, Device Admin, Accessibility, Security, and PackageInstaller are blocked mid-session; verifies `SystemUI`, Bluetooth, NetworkStack, Phone/Telecom, Emergency, and Dialer packages stay permanently exempt |
+| `TimerLogicTest` | 3 | **PASSED** | All 8 presets (`15m, 30m, 1h, 2h, 4h, 8h, 12h, 24h`), custom hours/minutes min/max validation, deadline calculation, countdown & duration formatting |
+| `VaultDomainLogicTest` | 2 | **PASSED** | Vault display states (`READY`, `LOCKED`, `RESTORING`, `NEEDS_ATTENTION`), editability rules, and persisted `EnforcementMode` / `SessionStatus` `fromPersisted()` mappings |
+| `SessionCoordinatorTest` | 7 | **PASSED** | Enforces V3 Strict Pre-Start Permission Gate (Accessibility, Device Admin, Notifications, Mode B Default Home Launcher) while confirming Battery Unrestricted stays **optional**; prevents overlapping active sessions; rolls back partial failures cleanly; supports `scheduledStartEpochMillis` and missing/uninstalled apps on restoration; transitions incomplete restorations (`RECOVERING` -> `FAILED`); rejects early `safeEndSession()` before `deadlineEpochMillis` and restores cleanly after `deadlineEpochMillis` |
+| `ProtectionExemptionTest` | 4 | **PASSED** | Verifies Wi-Fi, Bluetooth, Mobile Data, Hotspot/Tethering, and Internet panels stay allowed; verifies Settings Home, App Info, Manage Applications, Device Admin, Accessibility, Home/Role pickers, and PackageInstaller stay blocked mid-session; verifies `GrantPermissionsActivity` prompts stay allowed while full Permission Controller screens stay blocked; verifies `SystemUI`, Bluetooth, NetworkStack, Phone/Telecom, Emergency, and Dialer packages stay permanently exempt |
+| `ExampleRobolectricTest` | 3 | **PASSED** | Verifies `app_name` (`Invisible Locker`), multi-vault assignment & unlocked deletion via `RoomVaultRepository`, and lossless Room `MIGRATION_1_2` schema migration (with all indices verified) |
 | `ExampleUnitTest` | 1 | **PASSED** | Baseline JVM test sanity check |
 
-**Total Executed JVM Unit Tests**: **15 / 15 PASSED**
+**Total Executed Unit & Robolectric Tests**: **20 / 20 PASSED**
 
 ---
 
-## 3. Robolectric Tests (`ExampleRobolectricTest`) — Offline Environment Limitation
-- `ExampleRobolectricTest` compiles cleanly with KSP and Kotlin unit-test compilation (`compileDebugUnitTestKotlin` passed).
-- Executing `gradle :app:testDebugUnitTest --tests "com.example.ExampleRobolectricTest"` in this isolated build container fails during Robolectric initialization at `MavenArtifactFetcher.java:129` (`IOException` via `HttpURLConnection`) because the container blocks outbound network access needed to download Robolectric's SDK 36 `android-all` artifact.
-- **Included Robolectric Tests (Ready for networked CI / local Android Studio)**:
-  1. Application name string resource verification (`Invisible Locker`)
-  2. Multi-vault assignment & unlocked non-empty deletion via `RoomVaultRepository`
-  3. Lossless Room `MIGRATION_1_2` test (populates V1 SQLite schema + legacy `RECOVERY_REQUIRED` / `LAUNCHER_VAULT` rows and verifies lossless upgrade to V2)
-
----
-
-## 4. Real-Device / Manual QA Checklist (Pending Physical/Emulator Runner)
-Because this build container provides no ADB or streaming emulator access to the agent, the following platform integration scenarios must be verified on target devices (Android 10–16):
-- [ ] Activate **Device Admin Uninstall Protection** in Permission Center / Uninstall & Settings Guard -> verify uninstalling Invisible Locker is blocked until Device Admin is explicitly deactivated.
-- [ ] Enable `Invisible Locker App Guard` in Android Accessibility Settings -> Permission Center immediately displays `Enabled` with verification timestamp.
-- [ ] Start a timed vault session -> verify there is **no cancel/stop option** anywhere in Active Session, History, or Protection screens until the countdown expires.
-- [ ] Launch a locked vault app or open Android Settings / App Uninstaller mid-session -> `BlockingActivity` displays monochrome guard screen with countdown and quick-launch buttons for **Wi-Fi / Data**, **Bluetooth**, and **Phone / Calls**.
-- [ ] Verify Wi-Fi settings, Bluetooth settings, Mobile Data settings, Quick Settings shade, Incoming/Outgoing Phone Calls (Default Dialer), Emergency Dialer, and Keyboard remain accessible during an active session.
-- [ ] Optional Mode B Home Launcher (`LauncherActivity`): set as default Home app -> active vault apps remain hidden in launcher drawer until deadline expires -> restored automatically at expiry.
-- [ ] Reboot device & change system timezone while a session is active -> `BootRecoveryReceiver` + `RestorationWorker` preserve stored deadline and reconcile on wakeup.
-- [ ] Switch language (`English` <-> `বাংলা`) across Home, Vaults, Timer Setup, Active Session, History, Permission Center, and Settings.
+## 3. Real-Device / Manual QA Checklist (Target Devices Android 7–16)
+Because this build container provides no ADB or streaming emulator access to the agent, verify the following hardware/OS-specific behaviors on a physical Android device:
+- [ ] Attempt to start a session with any required permission missing -> Timer Setup Pre-Start Gate blocks start and launches the exact permission screen (including App Info -> Battery -> Unrestricted).
+- [ ] Start a Mode A session -> ONLY profile-selected allowed apps + Calls/Wi-Fi/Bluetooth/Data/Keyboard work; all other installed apps and Android Settings/Uninstaller redirect to `BlockingActivity`.
+- [ ] Start a Mode B session with Invisible Locker Home as Default Launcher -> Home screen displays ONLY allowed session apps + essential shortcuts, hides Home Settings switch, and blocks Role/Default Home settings until countdown expires.
+- [ ] Keep screen locked / backgrounded during timer -> `SessionKeepAliveService` persistent notification stays active and prevents OEM battery killer from stopping Accessibility Guard.
+- [ ] Confirm once-per-day non-intrusive Donate popup (`supportkori.com/muhammedomor`) appears post-onboarding, links cleanly, and respects "Skip" for 24 hours.

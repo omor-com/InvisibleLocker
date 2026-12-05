@@ -3,6 +3,7 @@ package com.example.feature.settings
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -28,9 +29,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AccessibilityNew
 import androidx.compose.material.icons.outlined.BatterySaver
+import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Favorite
+import androidx.compose.material.icons.outlined.Gavel
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PrivacyTip
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Shield
@@ -49,6 +55,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -61,9 +68,11 @@ import com.example.core.model.CapabilityReport
 import com.example.core.model.ThemePreference
 import com.example.core.time.TimerPresets
 import com.example.ui.components.AppBrandLogo
+import com.example.ui.components.ChipTone
 import com.example.ui.components.MonochromeCard
 import com.example.ui.components.MonochromeDivider
 import com.example.ui.components.MonochromeOutlinedButton
+import com.example.ui.components.StatusChip
 import com.example.ui.theme.LocalMonochromePalette
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -75,11 +84,13 @@ fun SettingsScreen(
     onSelectTheme: (ThemePreference) -> Unit,
     onSelectDefaultMinutes: (Int) -> Unit,
     onToggleNotifications: (Boolean) -> Unit,
-    onToggleBlockSettings: (Boolean) -> Unit,
     onOpenPermissionCenter: () -> Unit,
     onOpenBackgroundReliability: () -> Unit,
     onOpenLauncherIntegration: () -> Unit,
     onOpenUninstallProtection: () -> Unit,
+    onOpenPrivacyPolicy: () -> Unit,
+    onOpenTerms: () -> Unit,
+    onOpenDeveloperSupport: () -> Unit,
     onBuildDiagnosticReport: () -> String,
     onRefreshCapabilities: () -> Unit,
 ) {
@@ -148,8 +159,8 @@ fun SettingsScreen(
                                     .weight(1f)
                                     .testTag("settings_lang_${lang.name.lowercase()}"),
                                 shape = MaterialTheme.shapes.small,
-                                color = if (selected) palette.primaryText else palette.elevatedSurface,
-                                border = BorderStroke(1.dp, if (selected) palette.primaryText else palette.divider),
+                                color = if (selected) palette.primaryAccent else palette.elevatedSurface,
+                                border = BorderStroke(1.dp, if (selected) palette.primaryAccent else palette.divider),
                             ) {
                                 Box(
                                     modifier = Modifier.padding(vertical = 12.dp),
@@ -158,7 +169,7 @@ fun SettingsScreen(
                                     Text(
                                         text = lang.nativeName,
                                         style = MaterialTheme.typography.labelLarge,
-                                        color = if (selected) palette.background else palette.primaryText,
+                                        color = if (selected) palette.onAccent else palette.primaryText,
                                     )
                                 }
                             }
@@ -167,7 +178,7 @@ fun SettingsScreen(
                 }
             }
 
-            // Theme preference (System / Light / Dark monochrome)
+            // Theme preference (System / Light / Dark)
             item {
                 MonochromeCard {
                     Text(
@@ -177,7 +188,11 @@ fun SettingsScreen(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Pure Black, White, and neutral monochrome tones only.",
+                        text = if (isBn) {
+                            "V3 রঙিন ইনডিগো-সায়ান ডার্ক, লাইট অথবা সিস্টেম থিম বেছে নিন।"
+                        } else {
+                            "Modern V3 indigo & slate appearance in System, Light, or Dark mode."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = palette.secondaryText,
                     )
@@ -194,10 +209,10 @@ fun SettingsScreen(
                                     .weight(1f)
                                     .testTag("theme_${option.name.lowercase()}"),
                                 shape = MaterialTheme.shapes.small,
-                                color = if (selected) palette.primaryText else palette.elevatedSurface,
+                                color = if (selected) palette.primaryAccent else palette.elevatedSurface,
                                 border = BorderStroke(
                                     1.dp,
-                                    if (selected) palette.primaryText else palette.divider,
+                                    if (selected) palette.primaryAccent else palette.divider,
                                 ),
                             ) {
                                 Box(
@@ -207,7 +222,7 @@ fun SettingsScreen(
                                     Text(
                                         text = option.name.lowercase().replaceFirstChar { it.uppercase() },
                                         style = MaterialTheme.typography.labelMedium,
-                                        color = if (selected) palette.background else palette.primaryText,
+                                        color = if (selected) palette.onAccent else palette.primaryText,
                                     )
                                 }
                             }
@@ -235,13 +250,13 @@ fun SettingsScreen(
                                 onClick = { onSelectDefaultMinutes(preset.durationMinutes) },
                                 modifier = Modifier.testTag("default_timer_${preset.label}"),
                                 shape = MaterialTheme.shapes.small,
-                                color = if (selected) palette.primaryText else palette.elevatedSurface,
-                                border = BorderStroke(1.dp, if (selected) palette.primaryText else palette.divider),
+                                color = if (selected) palette.primaryAccent else palette.elevatedSurface,
+                                border = BorderStroke(1.dp, if (selected) palette.primaryAccent else palette.divider),
                             ) {
                                 Text(
                                     text = preset.label,
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = if (selected) palette.background else palette.primaryText,
+                                    color = if (selected) palette.onAccent else palette.primaryText,
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                                 )
                             }
@@ -260,7 +275,7 @@ fun SettingsScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = if (isBn) "সেশন নোটিফিকেশন" else "Session & Guard Notifications",
+                                text = if (isBn) "সেশন নোটিফিকেশন" else "Session & Keep-Alive Notifications",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = palette.primaryText,
                             )
@@ -268,7 +283,7 @@ fun SettingsScreen(
                                 text = if (isBn) {
                                     "সেশন শেষ হলে বা সুরক্ষা পরিবর্তিত হলে সতর্কবার্তা পাঠায়।"
                                 } else {
-                                    "Notify when a session completes or protection requires attention."
+                                    "Required for active timer countdown supervision & alerts."
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = palette.secondaryText,
@@ -292,8 +307,8 @@ fun SettingsScreen(
                             },
                             modifier = Modifier.testTag("settings_notifications_switch"),
                             colors = SwitchDefaults.colors(
-                                checkedThumbColor = palette.background,
-                                checkedTrackColor = palette.primaryText,
+                                checkedThumbColor = palette.onAccent,
+                                checkedTrackColor = palette.primaryAccent,
                                 uncheckedThumbColor = palette.secondaryText,
                                 uncheckedTrackColor = palette.elevatedSurface,
                                 uncheckedBorderColor = palette.divider,
@@ -318,7 +333,9 @@ fun SettingsScreen(
                         MonochromeOutlinedButton(
                             text = "Open Exact Alarm Settings",
                             onClick = {
-                                val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
+                                val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                                    data = Uri.parse("package:${context.packageName}")
+                                }
                                 runCatching { context.startActivity(intent) }
                             },
                             modifier = Modifier.fillMaxWidth(),
@@ -327,9 +344,9 @@ fun SettingsScreen(
                 }
             }
 
-            // Mid-session Settings & Uninstaller Lock
+            // Always-on Settings & Uninstaller Lock Badge (no toggle)
             item {
-                MonochromeCard {
+                MonochromeCard(accentColor = palette.successAccent) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -337,38 +354,32 @@ fun SettingsScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = if (isBn) "সেশন চলাকালীন সেটিংস ও আনইনস্টল লক" else "Lock Settings & Uninstaller During Session",
+                                text = if (isBn) "সেটিংস ও আনইনস্টল লক (সর্বদা চালু)" else "Settings & Uninstaller Lock",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = palette.primaryText,
                             )
                             Text(
                                 text = if (isBn) {
-                                    "সক্রিয় টাইমারে অ্যান্ড্রয়েড সেটিংস ও আনইনস্টলার বন্ধ রাখে। ওয়াই-ফাই, ব্লুটুথ, মোবাইল ডাটা ও কলিং সবসময় চালু থাকবে।"
+                                    "সকল সক্রিয় টাইমারে অ্যান্ড্রয়েড সেটিংস ও আনইনস্টলার বাধ্যতামূলকভাবে লক থাকে। ওয়াই-ফাই, ব্লুটুথ, মোবাইল ডাটা ও কলিং সবসময় চালু থাকবে।"
                                 } else {
-                                    "Blocks Android Settings and App Uninstaller while a timer runs. Wi-Fi, Bluetooth, Mobile Data, and Default Caller always stay allowed."
+                                    "Always locked on every active timer. Wi-Fi, Bluetooth, Mobile Data, and Default Caller remain accessible."
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = palette.secondaryText,
                             )
                         }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Switch(
-                            checked = preferences.blockSettingsDuringSession,
-                            onCheckedChange = onToggleBlockSettings,
-                            modifier = Modifier.testTag("settings_block_settings_switch"),
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = palette.background,
-                                checkedTrackColor = palette.primaryText,
-                                uncheckedThumbColor = palette.secondaryText,
-                                uncheckedTrackColor = palette.elevatedSurface,
-                                uncheckedBorderColor = palette.divider,
-                            ),
+                        Spacer(modifier = Modifier.width(8.dp))
+                        StatusChip(
+                            label = "ALWAYS ON",
+                            icon = Icons.Outlined.Lock,
+                            inverted = true,
+                            tone = ChipTone.SUCCESS,
                         )
                     }
                 }
             }
 
-            // V2 Navigation Cards
+            // Guard & Reliability Navigation Cards
             item {
                 MonochromeCard(
                     onClick = onOpenPermissionCenter,
@@ -376,31 +387,31 @@ fun SettingsScreen(
                 ) {
                     SettingsLinkRow(
                         icon = Icons.Outlined.AccessibilityNew,
+                        iconTint = palette.primaryAccent,
                         title = strings.permissionCenter,
-                        subtitle = when {
-                            capabilities.accessibilityServiceEnabled && capabilities.deviceAdminEnabled ->
-                                "App Guard & Device Admin Active • Exact Alarm & Notifications"
-                            capabilities.accessibilityServiceEnabled ->
-                                "App Guard Enabled • Enable Device Admin for Uninstall Lock"
-                            else ->
-                                "Action Needed: Enable Accessibility Service & Device Admin"
+                        subtitle = if (capabilities.isReadyForAppBlocking) {
+                            "All required permissions granted • Ready to lock"
+                        } else {
+                            "Action Needed: Review Accessibility, Device Admin & Notifications"
                         },
                     )
                 }
             }
 
             item {
+                val batteryOk = capabilities.batteryOptimizationIgnored && capabilities.backgroundUnrestricted
                 MonochromeCard(
                     onClick = onOpenBackgroundReliability,
                     modifier = Modifier.testTag("settings_background_reliability_row"),
                 ) {
                     SettingsLinkRow(
                         icon = Icons.Outlined.BatterySaver,
+                        iconTint = if (batteryOk) palette.successAccent else palette.secondaryAccent,
                         title = strings.backgroundReliability,
-                        subtitle = if (capabilities.batteryOptimizationIgnored) {
-                            "Battery Optimization Unrestricted • OEM Checklist"
+                        subtitle = if (batteryOk) {
+                            "Battery Unrestricted • V3 Keep-Alive Service Enabled"
                         } else {
-                            "Battery Optimization Active • Review OEM Keep-Alive Steps"
+                            "Optional: Set App Info -> Battery -> Unrestricted for extra stability"
                         },
                     )
                 }
@@ -413,11 +424,12 @@ fun SettingsScreen(
                 ) {
                     SettingsLinkRow(
                         icon = Icons.Outlined.Home,
+                        iconTint = palette.secondaryAccent,
                         title = strings.launcherIntegration,
                         subtitle = if (capabilities.customLauncherDefault) {
-                            "Mode B Active • Invisible Locker Home Default"
+                            "Mode B Ready • Dedicated Focus Home Active"
                         } else {
-                            "${preferences.launcherMode.shortLabel} • Mode A / Optional Mode B"
+                            "${preferences.launcherMode.shortLabel} • Mode A / Mode B Focus Home"
                         },
                     )
                 }
@@ -430,22 +442,89 @@ fun SettingsScreen(
                 ) {
                     SettingsLinkRow(
                         icon = Icons.Outlined.Shield,
+                        iconTint = palette.successAccent,
                         title = strings.uninstallProtection,
-                        subtitle = "Settings Guard status, transparent limits, and safe session recovery",
+                        subtitle = "Device Admin guard, mandatory Settings lock & session recovery",
                     )
                 }
             }
 
-            // Info Dialogs
+            // Legal, Developer, Source Code & Donate Cards
             item {
                 MonochromeCard(
-                    onClick = { activeDialog = SettingsInfoDialog.PRIVACY },
+                    onClick = onOpenPrivacyPolicy,
                     modifier = Modifier.testTag("settings_privacy_row"),
                 ) {
                     SettingsLinkRow(
                         icon = Icons.Outlined.PrivacyTip,
+                        iconTint = palette.secondaryAccent,
                         title = strings.privacyTitle,
-                        subtitle = "Zero screen-content capture, zero telemetry, offline Room storage",
+                        subtitle = "100% offline • Zero screen-content capture • Zero telemetry",
+                    )
+                }
+            }
+
+            item {
+                MonochromeCard(
+                    onClick = onOpenTerms,
+                    modifier = Modifier.testTag("settings_terms_row"),
+                ) {
+                    SettingsLinkRow(
+                        icon = Icons.Outlined.Gavel,
+                        iconTint = palette.warningAccent,
+                        title = strings.termsTitle,
+                        subtitle = "Allowlist rules, strict timers & Android OS disclosures",
+                    )
+                }
+            }
+
+            item {
+                MonochromeCard(
+                    onClick = onOpenDeveloperSupport,
+                    modifier = Modifier.testTag("settings_developer_row"),
+                ) {
+                    SettingsLinkRow(
+                        icon = Icons.Outlined.Person,
+                        iconTint = palette.primaryAccent,
+                        title = strings.developerSupportTitle,
+                        subtitle = "${ExternalLinks.DEVELOPER_NAME} • ${ExternalLinks.DEVELOPER_EMAIL}",
+                    )
+                }
+            }
+
+            item {
+                MonochromeCard(
+                    accentColor = palette.supportAccent,
+                    onClick = {
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ExternalLinks.DONATE_URL)))
+                        }
+                    },
+                    modifier = Modifier.testTag("settings_donate_row"),
+                ) {
+                    SettingsLinkRow(
+                        icon = Icons.Outlined.Favorite,
+                        iconTint = palette.supportAccent,
+                        title = strings.donateTitle,
+                        subtitle = ExternalLinks.DONATE_URL,
+                    )
+                }
+            }
+
+            item {
+                MonochromeCard(
+                    onClick = {
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ExternalLinks.SOURCE_CODE_URL)))
+                        }
+                    },
+                    modifier = Modifier.testTag("settings_source_code_row"),
+                ) {
+                    SettingsLinkRow(
+                        icon = Icons.Outlined.Code,
+                        iconTint = palette.primaryAccent,
+                        title = strings.sourceCodeTitle,
+                        subtitle = ExternalLinks.SOURCE_CODE_URL,
                     )
                 }
             }
@@ -457,8 +536,9 @@ fun SettingsScreen(
                 ) {
                     SettingsLinkRow(
                         icon = Icons.Outlined.Info,
+                        iconTint = palette.primaryText,
                         title = strings.aboutTitle,
-                        subtitle = "Invisible Locker V2.0 • Build capabilities & architecture",
+                        subtitle = "Allowlist Focus Engine • Architecture & Open-Source stack",
                     )
                 }
             }
@@ -470,6 +550,7 @@ fun SettingsScreen(
                 ) {
                     SettingsLinkRow(
                         icon = Icons.Outlined.Description,
+                        iconTint = palette.secondaryText,
                         title = "Open-Source Acknowledgements",
                         subtitle = "Jetpack Compose, Room, DataStore, WorkManager, Kotlinx",
                     )
@@ -485,7 +566,7 @@ fun SettingsScreen(
                         val report = onBuildDiagnosticReport()
                         val shareIntent = Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
-                            putExtra(Intent.EXTRA_SUBJECT, "Invisible Locker V2 Diagnostic Report")
+                            putExtra(Intent.EXTRA_SUBJECT, "Invisible Locker V3 Diagnostic Report")
                             putExtra(Intent.EXTRA_TEXT, report)
                         }
                         runCatching {
@@ -510,7 +591,7 @@ fun SettingsScreen(
                     AppBrandLogo(size = 28.dp)
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = "Invisible Locker • Version 2.0 • Offline",
+                        text = "Invisible Locker • Version 3.0 • ${ExternalLinks.DEVELOPER_NAME}",
                         style = MaterialTheme.typography.labelMedium,
                         color = palette.secondaryText,
                     )
@@ -521,23 +602,14 @@ fun SettingsScreen(
 
     activeDialog?.let { dialog ->
         val (title, body) = when (dialog) {
-            SettingsInfoDialog.PRIVACY -> "Privacy & Data Guarantees" to
-                "Invisible Locker V2 operates 100% offline.\n\n" +
-                "• AccessibilityService inspects only foreground window package transitions (`typeWindowStateChanged`) with `canRetrieveWindowContent = false`.\n" +
-                "• Never reads typed text, passwords, notifications, messages, or screen pixels.\n" +
-                "• Uses narrow MAIN/LAUNCHER, MAIN/HOME, and ACTION_DIAL package queries instead of broad `QUERY_ALL_PACKAGES`.\n" +
-                "• Device Admin only protects against accidental/mid-session app deletion and never reads personal data or wipes devices.\n" +
-                "• All vaults, timers, and permission logs are stored locally on-device."
-
-            SettingsInfoDialog.ABOUT -> "About Invisible Locker V2" to
-                "Invisible Locker V2 is a monochrome digital-wellbeing vault application built with Kotlin, Jetpack Compose, Room, DataStore, and WorkManager.\n\n" +
-                "• Strict Non-Cancellable Timer: Active sessions stay locked until the scheduled countdown completes.\n" +
-                "• Device Admin & Settings Guard: Prevents mid-session app deletion while always keeping Wi-Fi, Bluetooth, Mobile Data, Emergency, and Default Phone Calls open.\n" +
-                "• Mode A: Accessibility App Guard overlays a pure B&W blocking screen when locked apps or Settings open.\n" +
-                "• Mode B: Optional Invisible Locker Home launcher hides blocked vault apps inside its launcher drawer until your timer completes."
+            SettingsInfoDialog.ABOUT -> "About Invisible Locker V3.0" to
+                "Invisible Locker V3 is an Allowlist digital-wellbeing application built by ${ExternalLinks.DEVELOPER_NAME} using Kotlin, Jetpack Compose, Room, DataStore, and WorkManager.\n\n" +
+                "• Allowlist Focus Mode: Select ONLY the apps you need during focus; everything else stays locked.\n" +
+                "• Pre-Start Permission Gate: Checks Accessibility, Device Admin, Notifications & Mode B Default Home before starting (Battery Unrestricted is optional).\n" +
+                "• Mandatory Settings Lock & Device Admin: Always blocks Settings, Home switcher & Uninstaller during active timers while keeping Wi-Fi, Bluetooth, Data, and Default Calls open."
 
             SettingsInfoDialog.OPEN_SOURCE -> "Open-Source Acknowledgements" to
-                "Built for Invisible Locker V2 using:\n" +
+                "Built for Invisible Locker V3 using:\n" +
                 "• Android Jetpack (Compose, Material 3, Room, DataStore, WorkManager, Navigation)\n" +
                 "• Kotlin & Kotlinx Coroutines / Serialization\n" +
                 "• Space Grotesk, Inter, and JetBrains Mono fonts (SIL Open Font License)"
@@ -552,7 +624,7 @@ fun SettingsScreen(
             text = { Text(body) },
             confirmButton = {
                 TextButton(onClick = { activeDialog = null }) {
-                    Text("Close", color = palette.primaryText)
+                    Text("Close", color = palette.primaryAccent)
                 }
             },
         )
@@ -562,6 +634,7 @@ fun SettingsScreen(
 @Composable
 private fun SettingsLinkRow(
     icon: ImageVector,
+    iconTint: Color,
     title: String,
     subtitle: String,
 ) {
@@ -570,7 +643,7 @@ private fun SettingsLinkRow(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, contentDescription = null, tint = palette.primaryText)
+        Icon(icon, contentDescription = null, tint = iconTint)
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium, color = palette.primaryText)
@@ -585,7 +658,6 @@ private fun SettingsLinkRow(
 }
 
 private enum class SettingsInfoDialog {
-    PRIVACY,
     ABOUT,
     OPEN_SOURCE,
 }

@@ -37,6 +37,7 @@ import com.example.core.i18n.LocalAppStrings
 import com.example.core.model.SessionStatus
 import com.example.core.time.TimerCalculator
 import com.example.domain.model.LockSession
+import com.example.ui.components.ChipTone
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.MonochromeCard
 import com.example.ui.components.MonochromeDivider
@@ -75,7 +76,7 @@ fun HistoryScreen(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Local record of session start/end times, duration, guard mode, and per-app restoration results.",
+                    text = "Local record of allowlist focus sessions, start/end times, duration, guard mode, and restoration results.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = palette.secondaryText,
                 )
@@ -87,7 +88,7 @@ fun HistoryScreen(
                     EmptyStatePanel(
                         icon = Icons.Outlined.History,
                         title = "No sessions recorded",
-                        body = "Completed, active, and recovered focus sessions will appear here with per-app restoration status.",
+                        body = "Completed, active, and recovered allowlist focus sessions will appear here with per-app restoration status.",
                     )
                 }
             } else {
@@ -104,12 +105,23 @@ fun HistoryScreen(
                         SessionStatus.ACTIVE_LOCK -> Icons.Outlined.Lock
                         else -> Icons.Outlined.WarningAmber
                     }
+                    val chipTone = when {
+                        isActive -> ChipTone.PRIMARY
+                        session.status == SessionStatus.COMPLETED -> ChipTone.SUCCESS
+                        session.status == SessionStatus.FAILED -> ChipTone.DANGER
+                        else -> ChipTone.WARNING
+                    }
                     val durationMinutes = ((session.deadlineEpochMillis - session.startedAtEpochMillis) / 60_000L)
                         .toInt()
                         .coerceAtLeast(1)
 
                     MonochromeCard(
                         elevated = isActive || needsAttention,
+                        accentColor = when {
+                            isActive -> palette.primaryAccent
+                            needsAttention -> palette.warningAccent
+                            else -> null
+                        },
                         onClick = {
                             if (isActive) {
                                 onOpenActiveSession(session.id)
@@ -131,7 +143,7 @@ fun HistoryScreen(
                                     color = palette.primaryText,
                                 )
                                 Text(
-                                    text = "${session.appCount} app(s) • ${TimerCalculator.formatDurationHuman(durationMinutes)} • ${session.enforcementMode.shortLabel}",
+                                    text = "${session.appCount} allowed app(s) • ${TimerCalculator.formatDurationHuman(durationMinutes)} • ${session.enforcementMode.shortLabel}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = palette.secondaryText,
                                 )
@@ -141,6 +153,7 @@ fun HistoryScreen(
                                 label = session.status.name.replace('_', ' '),
                                 icon = icon,
                                 inverted = needsAttention || isActive,
+                                tone = chipTone,
                             )
                         }
 

@@ -40,3 +40,12 @@ object LauncherIntegrationRoute
 
 @Serializable
 object UninstallProtectionRoute
+
+@Serializable
+object PrivacyPolicyRoute
+
+@Serializable
+object TermsRoute
+
+@Serializable
+object DeveloperSupportRoute

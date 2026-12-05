@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.core.model.AppLanguage
@@ -27,8 +28,8 @@ data class UserPreferences(
     val preferredEnforcementMode: EnforcementMode = EnforcementMode.ACCESSIBILITY_BLOCK,
     val defaultTimerMinutes: Int = 60,
     val notificationsEnabled: Boolean = true,
-    val blockSettingsDuringSession: Boolean = true,
     val acknowledgedLimitations: Boolean = false,
+    val lastDonatePromptEpochMillis: Long = 0L,
 )
 
 class UserPreferencesRepository(private val context: Context) {
@@ -40,8 +41,8 @@ class UserPreferencesRepository(private val context: Context) {
         val PREFERRED_MODE = stringPreferencesKey("preferred_enforcement_mode")
         val DEFAULT_TIMER_MINUTES = intPreferencesKey("default_timer_minutes")
         val NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
-        val BLOCK_SETTINGS_DURING_SESSION = booleanPreferencesKey("block_settings_during_session")
         val ACKNOWLEDGED_LIMITATIONS = booleanPreferencesKey("acknowledged_limitations")
+        val LAST_DONATE_PROMPT_EPOCH = longPreferencesKey("last_donate_prompt_epoch")
     }
 
     val preferences: Flow<UserPreferences> = context.userPrefsDataStore.data.map { prefs ->
@@ -67,8 +68,8 @@ class UserPreferencesRepository(private val context: Context) {
             preferredEnforcementMode = mode,
             defaultTimerMinutes = (prefs[Keys.DEFAULT_TIMER_MINUTES] ?: 60).coerceIn(1, 1440),
             notificationsEnabled = prefs[Keys.NOTIFICATIONS_ENABLED] ?: true,
-            blockSettingsDuringSession = prefs[Keys.BLOCK_SETTINGS_DURING_SESSION] ?: true,
             acknowledgedLimitations = prefs[Keys.ACKNOWLEDGED_LIMITATIONS] ?: false,
+            lastDonatePromptEpochMillis = prefs[Keys.LAST_DONATE_PROMPT_EPOCH] ?: 0L,
         )
     }
 
@@ -109,7 +110,7 @@ class UserPreferencesRepository(private val context: Context) {
         context.userPrefsDataStore.edit { it[Keys.NOTIFICATIONS_ENABLED] = enabled }
     }
 
-    suspend fun setBlockSettingsDuringSession(enabled: Boolean) {
-        context.userPrefsDataStore.edit { it[Keys.BLOCK_SETTINGS_DURING_SESSION] = enabled }
+    suspend fun setLastDonatePromptEpochMillis(epochMillis: Long) {
+        context.userPrefsDataStore.edit { it[Keys.LAST_DONATE_PROMPT_EPOCH] = epochMillis }
     }
 }

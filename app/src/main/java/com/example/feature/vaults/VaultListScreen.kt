@@ -47,6 +47,7 @@ import com.example.core.i18n.LocalAppStrings
 import com.example.core.time.TimerCalculator
 import com.example.domain.model.VaultDisplayStatus
 import com.example.domain.model.VaultSummary
+import com.example.ui.components.ChipTone
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.MonochromeCard
 import com.example.ui.components.StatusChip
@@ -90,7 +91,7 @@ fun VaultListScreen(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Each vault maintains its own app list and timer settings.",
+                    text = "Each focus profile defines the ONLY apps allowed while its timer runs.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = palette.secondaryText,
                 )
@@ -101,8 +102,8 @@ fun VaultListScreen(
                 item {
                     EmptyStatePanel(
                         icon = Icons.Outlined.FolderOpen,
-                        title = "No vaults yet",
-                        body = "Create a named vault, choose launchable apps, and start a persisted focus session.",
+                        title = "No focus profiles yet",
+                        body = "Create a profile, choose the apps you need during focus, and start a strict timer.",
                         actionLabel = strings.createVault,
                         actionTestTag = "vaults_empty_create_button",
                         onAction = { showCreateDialog = true },
@@ -110,15 +111,16 @@ fun VaultListScreen(
                 }
             } else {
                 items(vaults, key = { it.id }) { vault ->
-                    val statusIcon = when (vault.displayStatus) {
-                        VaultDisplayStatus.READY -> Icons.Outlined.CheckCircle
-                        VaultDisplayStatus.LOCKED -> Icons.Outlined.Lock
-                        VaultDisplayStatus.RESTORING -> Icons.Outlined.Refresh
-                        VaultDisplayStatus.NEEDS_ATTENTION -> Icons.Outlined.WarningAmber
+                    val (statusIcon, statusTone) = when (vault.displayStatus) {
+                        VaultDisplayStatus.READY -> Icons.Outlined.CheckCircle to ChipTone.SUCCESS
+                        VaultDisplayStatus.LOCKED -> Icons.Outlined.Lock to ChipTone.PRIMARY
+                        VaultDisplayStatus.RESTORING -> Icons.Outlined.Refresh to ChipTone.WARNING
+                        VaultDisplayStatus.NEEDS_ATTENTION -> Icons.Outlined.WarningAmber to ChipTone.DANGER
                     }
 
                     MonochromeCard(
                         elevated = !vault.isEditable,
+                        accentColor = if (!vault.isEditable) palette.primaryAccent else null,
                         onClick = {
                             val active = vault.activeSession
                             if (active != null && !vault.isEditable) {
@@ -142,7 +144,7 @@ fun VaultListScreen(
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = "${vault.apps.size} app(s)",
+                                    text = "${vault.apps.size} allowed app(s)",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = palette.secondaryText,
                                 )
@@ -151,6 +153,7 @@ fun VaultListScreen(
                                 label = vault.displayStatus.label,
                                 icon = statusIcon,
                                 inverted = !vault.isEditable,
+                                tone = statusTone,
                             )
                         }
 
@@ -158,9 +161,9 @@ fun VaultListScreen(
                             Spacer(modifier = Modifier.height(10.dp))
                             val remaining = TimerCalculator.remainingMillis(session.deadlineEpochMillis, nowEpochMillis)
                             Text(
-                                text = "Locked • ${TimerCalculator.formatCountdown(remaining)} remaining",
+                                text = "Focus Active • ${TimerCalculator.formatCountdown(remaining)} remaining",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = palette.primaryText,
+                                color = palette.primaryAccent,
                             )
                         }
 
@@ -199,7 +202,7 @@ fun VaultListScreen(
                                     Icon(
                                         imageVector = Icons.Outlined.DeleteOutline,
                                         contentDescription = "Delete ${vault.name}",
-                                        tint = palette.secondaryText,
+                                        tint = palette.dangerAccent,
                                     )
                                 }
                             }
@@ -218,14 +221,14 @@ fun VaultListScreen(
 
         FloatingActionButton(
             onClick = { showCreateDialog = true },
-            containerColor = palette.primaryText,
-            contentColor = palette.background,
+            containerColor = palette.primaryAccent,
+            contentColor = palette.onAccent,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(20.dp)
                 .testTag("fab_create_vault"),
         ) {
-            Icon(Icons.Outlined.Add, contentDescription = "Create vault")
+            Icon(Icons.Outlined.Add, contentDescription = "Create focus profile")
         }
     }
 
@@ -243,7 +246,7 @@ fun VaultListScreen(
 
     renameTarget?.let { target ->
         VaultNameDialog(
-            title = "Rename Vault",
+            title = "Rename Focus Profile",
             confirmLabel = "Save",
             initialValue = target.name,
             onDismiss = { renameTarget = null },
@@ -262,7 +265,7 @@ fun VaultListScreen(
             textContentColor = palette.secondaryText,
             title = { Text("Delete \"${target.name}\"?") },
             text = {
-                Text("This removes the vault and its ${target.apps.size} app selection(s). Your installed apps themselves are never modified.")
+                Text("This removes the profile and its ${target.apps.size} app allowlist selection(s).")
             },
             confirmButton = {
                 Button(
@@ -271,8 +274,8 @@ fun VaultListScreen(
                         onDeleteVault(target.id)
                     },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = palette.primaryText,
-                        contentColor = palette.background,
+                        containerColor = palette.dangerAccent,
+                        contentColor = palette.onAccent,
                     ),
                 ) {
                     Text("Delete")

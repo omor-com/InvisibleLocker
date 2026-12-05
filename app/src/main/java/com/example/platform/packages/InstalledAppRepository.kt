@@ -19,6 +19,7 @@ interface InstalledAppRepository {
     suspend fun getLaunchableApps(existingVaults: List<VaultSummary>): List<InstalledAppInfo>
     fun getProtectedPackageReason(packageName: String): String?
     fun isDefaultEssentialPackage(packageName: String): Boolean
+    fun getDynamicEssentialPackages(includeThirdPartyLauncher: Boolean = true): Set<String>
     fun resolveAppLabel(packageName: String): String
     fun loadAppIcon(packageName: String): Drawable?
     fun launchApp(packageName: String): Boolean
@@ -89,8 +90,13 @@ class AndroidInstalledAppRepository(
     override fun isDefaultEssentialPackage(packageName: String): Boolean {
         if (packageName == context.packageName) return true
         if (packageName in ALWAYS_ALLOWED_ESSENTIAL_PACKAGES) return true
-        val dynamic = computeDynamicProtectedPackages()
+        val dynamic = computeDynamicProtectedPackages(includeThirdPartyLauncher = true)
         return packageName in dynamic
+    }
+
+    override fun getDynamicEssentialPackages(includeThirdPartyLauncher: Boolean): Set<String> {
+        return ALWAYS_ALLOWED_ESSENTIAL_PACKAGES +
+            computeDynamicProtectedPackages(includeThirdPartyLauncher = includeThirdPartyLauncher).keys
     }
 
     override fun resolveAppLabel(packageName: String): String {
@@ -129,15 +135,17 @@ class AndroidInstalledAppRepository(
         }
     }
 
-    private fun computeDynamicProtectedPackages(): Map<String, String> {
+    private fun computeDynamicProtectedPackages(
+        includeThirdPartyLauncher: Boolean = true,
+    ): Map<String, String> {
         val protected = mutableMapOf<String, String>()
-        protected[context.packageName] = "Invisible Locker cannot block itself."
+        protected[context.packageName] = "Invisible Locker is always allowed."
 
         // Active default Phone / Caller / Dialer app (always unblocked for calls)
         try {
             val telecom = context.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager
             telecom?.defaultDialerPackage?.takeIf { it.isNotBlank() }?.let { dialerPkg ->
-                protected[dialerPkg] = "Default Caller / Dialer app is exempt and cannot be blocked."
+                protected[dialerPkg] = "Always allowed automatically (Default Caller / Dialer)."
             }
         } catch (_: Exception) {
             // Safe fallback below via ACTION_DIAL query
@@ -155,33 +163,35 @@ class AndroidInstalledAppRepository(
         }
         dialResolve?.activityInfo?.packageName?.let { dialPkg ->
             if (dialPkg != "android") {
-                protected[dialPkg] = "Default Caller / Dialer app is exempt and cannot be blocked."
+                protected[dialPkg] = "Always allowed automatically (Default Caller / Dialer)."
             }
         }
 
-        // Active default Home launcher (unless it's Invisible Locker itself)
-        val homeIntent = Intent(Intent.ACTION_MAIN).apply {
-            addCategory(Intent.CATEGORY_HOME)
-        }
-        val homeResolve = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            packageManager.resolveActivity(
-                homeIntent,
-                PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong()),
-            )
-        } else {
-            @Suppress("DEPRECATION")
-            packageManager.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
-        }
-        homeResolve?.activityInfo?.packageName?.let { homePkg ->
-            if (homePkg != "android" && homePkg != context.packageName) {
-                protected[homePkg] = "Active home launcher is protected for safe navigation."
+        // Active default Home launcher (allowed in Mode A; locked down to Invisible Locker Home in Mode B)
+        if (includeThirdPartyLauncher) {
+            val homeIntent = Intent(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_HOME)
+            }
+            val homeResolve = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                packageManager.resolveActivity(
+                    homeIntent,
+                    PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong()),
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                packageManager.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
+            }
+            homeResolve?.activityInfo?.packageName?.let { homePkg ->
+                if (homePkg != "android" && homePkg != context.packageName) {
+                    protected[homePkg] = "Always allowed automatically (Active Home Launcher)."
+                }
             }
         }
 
         // Enabled input methods (keyboards)
         val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
         imm?.enabledInputMethodList?.forEach { ime ->
-            protected[ime.packageName] = "Active keyboard/input method is protected."
+            protected[ime.packageName] = "Always allowed automatically (Active Keyboard)."
         }
 
         // Enabled accessibility services
@@ -200,10 +210,10 @@ class AndroidInstalledAppRepository(
 
     private fun getStaticProtectedReason(packageName: String): String? {
         if (packageName in ALWAYS_ALLOWED_ESSENTIAL_PACKAGES) {
-            return "Default essential (Caller, Wi-Fi, Bluetooth, Data, or Emergency) cannot be blocked."
+            return "Always allowed automatically (Caller, Wi-Fi, Bluetooth, Data, or Emergency)."
         }
         if (packageName in SETTINGS_AND_INSTALLER_PACKAGES) {
-            return "System Settings & Installer are protected automatically during active strict sessions."
+            return "Always locked during every active timer (except Wi-Fi, Bluetooth & Data panels)."
         }
         return try {
             val appInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -306,11 +316,15 @@ class AndroidInstalledAppRepository(
             "homepage",
             "backup",
             "reset",
+            "defaultapp",
+            "role",
+            "homesettings",
+            "choosehome",
         )
 
         /**
          * Returns true ONLY when the Settings window class is clearly a safe Wi-Fi, Bluetooth,
-         * Mobile Data, Hotspot, or Internet connectivity panel and NOT App Info / Admin / Uninstall.
+         * Mobile Data, Hotspot, or Internet connectivity panel and NOT App Info / Admin / Uninstall / Home Role.
          */
         fun isSafeConnectivitySettingsClass(className: String?): Boolean {
             if (className.isNullOrBlank()) return false
@@ -319,6 +333,16 @@ class AndroidInstalledAppRepository(
                 return false
             }
             return SAFE_CONNECTIVITY_CLASS_TOKENS.any { lower.contains(it) }
+        }
+
+        /**
+         * Allows system runtime permission prompt dialogs for allowed apps without opening full
+         * Permission Controller / Default Apps / Role management screens.
+         */
+        fun isSafeRuntimePermissionDialog(packageName: String, className: String?): Boolean {
+            if (!packageName.contains("permissioncontroller")) return false
+            val lower = className?.lowercase().orEmpty()
+            return lower.contains("grantpermissions")
         }
     }
 }

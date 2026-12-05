@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.content.Intent
 import android.view.accessibility.AccessibilityEvent
 import com.example.InvisibleLockerApplication
+import com.example.core.model.EnforcementMode
 import com.example.core.model.SessionStatus
 import com.example.domain.model.LockSession
 import com.example.feature.blocking.BlockingActivity
@@ -19,26 +20,33 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /**
- * Minimal-capability AccessibilityService that observes only TYPE_WINDOW_STATE_CHANGED
+ * V3 Allowlist AccessibilityService that observes only TYPE_WINDOW_STATE_CHANGED
  * package/window transitions during active focus sessions.
  *
  * - Never collects typed text, passwords, messages, or screen content (`canRetrieveWindowContent=false`).
- * - Always exempts SystemUI (Quick Settings: Wi-Fi, Bluetooth, Mobile Data), Default Dialer/Phone,
- *   Emergency calls, Keyboards, Active Launcher, and connectivity Settings panels.
- * - Guards Android Settings & Package Installer during active sessions (when enabled) so users
- *   cannot easily force-stop or uninstall Invisible Locker before the timer finishes.
+ * - During an active session, ONLY allows:
+ *   1. Invisible Locker itself
+ *   2. Always-allowed essentials: Default Caller/Dialer, Emergency, SystemUI (Quick Settings: Wi-Fi, Bluetooth, Data),
+ *      Active Keyboards (IME), and (in Mode A) the active Home Launcher
+ *   3. Connectivity panels inside Settings (Wi-Fi, Bluetooth, Mobile Data, Hotspot) & runtime permission grant dialogs
+ *   4. Apps explicitly selected inside the active session's Allowlist
+ * - ALL other apps, Android Settings, Package Installers, and Home/Role switchers are ALWAYS blocked until the timer ends.
  */
 class InvisibleLockerAccessibilityService : AccessibilityService() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var sessionJob: Job? = null
-    private var prefsJob: Job? = null
 
     @Volatile
     private var activeSessionsSnapshot: List<LockSession> = emptyList()
 
     @Volatile
-    private var blockSettingsDuringSession: Boolean = true
+    private var essentialPackagesModeASnapshot: Set<String> =
+        AndroidInstalledAppRepository.ALWAYS_ALLOWED_ESSENTIAL_PACKAGES
+
+    @Volatile
+    private var essentialPackagesModeBSnapshot: Set<String> =
+        AndroidInstalledAppRepository.ALWAYS_ALLOWED_ESSENTIAL_PACKAGES
 
     @Volatile
     private var lastBlockedPackage: String? = null
@@ -51,20 +59,27 @@ class InvisibleLockerAccessibilityService : AccessibilityService() {
         _isRunning.value = true
 
         val app = applicationContext as? InvisibleLockerApplication ?: return
+        refreshEssentialsCache(app)
+
         sessionJob?.cancel()
         sessionJob = serviceScope.launch {
             app.container.sessionRepository.observeActiveOrPendingSessions().collect { sessions ->
                 activeSessionsSnapshot = sessions
-            }
-        }
-        prefsJob?.cancel()
-        prefsJob = serviceScope.launch {
-            app.container.preferencesRepository.preferences.collect { prefs ->
-                blockSettingsDuringSession = prefs.blockSettingsDuringSession
+                refreshEssentialsCache(app)
+                app.container.keepAliveController.syncKeepAlive(sessions)
             }
         }
         serviceScope.launch {
             app.container.sessionCoordinator.reconcileActiveSessions()
+        }
+    }
+
+    private fun refreshEssentialsCache(app: InvisibleLockerApplication) {
+        serviceScope.launch {
+            essentialPackagesModeASnapshot =
+                app.container.installedAppRepository.getDynamicEssentialPackages(includeThirdPartyLauncher = true)
+            essentialPackagesModeBSnapshot =
+                app.container.installedAppRepository.getDynamicEssentialPackages(includeThirdPartyLauncher = false)
         }
     }
 
@@ -73,14 +88,10 @@ class InvisibleLockerAccessibilityService : AccessibilityService() {
         val pkg = event.packageName?.toString()?.takeIf { it.isNotBlank() } ?: return
         val cls = event.className?.toString()
 
-        // 1. Always allow Invisible Locker itself, SystemUI (Quick Settings: Wi-Fi/Bluetooth/Data),
-        // Default Caller/Dialer, Emergency, Keyboards, and Active Launcher.
+        // 1. Invisible Locker itself is always allowed
         if (pkg == packageName) return
-        val app = applicationContext as? InvisibleLockerApplication ?: return
-        if (app.container.installedAppRepository.isDefaultEssentialPackage(pkg)) {
-            return
-        }
 
+        val app = applicationContext as? InvisibleLockerApplication ?: return
         val now = app.container.clock.nowMillis()
         val runningSessions = activeSessionsSnapshot.filter { session ->
             session.status == SessionStatus.ACTIVE_LOCK &&
@@ -99,21 +110,35 @@ class InvisibleLockerAccessibilityService : AccessibilityService() {
         val nonExpiredSessions = runningSessions.filter { now < it.deadlineEpochMillis }
         if (nonExpiredSessions.isEmpty()) return
 
-        // 2. Check if foreground package is inside an active Vault session
-        val matchedVaultSession = nonExpiredSessions.firstOrNull { session ->
-            session.appResults.any { it.packageName == pkg }
+        val primarySession = nonExpiredSessions.minByOrNull { it.deadlineEpochMillis } ?: nonExpiredSessions.first()
+        val isModeBActive = nonExpiredSessions.any { it.enforcementMode == EnforcementMode.LAUNCHER_AND_ACCESSIBILITY }
+
+        // 2. Always-allowed essentials (O(1) memory cache, zero IPC on main Accessibility thread)
+        val essentials = if (isModeBActive) essentialPackagesModeBSnapshot else essentialPackagesModeASnapshot
+        if (pkg in essentials) {
+            return
         }
 
-        // 3. Otherwise check Settings & Uninstaller guard during active sessions (exempting Wi-Fi/BT/Data panels)
-        val isSettingsTamperTarget = matchedVaultSession == null &&
-            blockSettingsDuringSession &&
-            pkg in AndroidInstalledAppRepository.SETTINGS_AND_INSTALLER_PACKAGES &&
-            !AndroidInstalledAppRepository.isSafeConnectivitySettingsClass(cls)
+        // 3. Safe Wi-Fi / Bluetooth / Mobile Data Settings panels & runtime permission prompt dialogs
+        val isSettingsOrInstaller = pkg in AndroidInstalledAppRepository.SETTINGS_AND_INSTALLER_PACKAGES
+        if (isSettingsOrInstaller &&
+            (AndroidInstalledAppRepository.isSafeConnectivitySettingsClass(cls) ||
+                AndroidInstalledAppRepository.isSafeRuntimePermissionDialog(pkg, cls))
+        ) {
+            return
+        }
 
-        val targetSession = matchedVaultSession ?: if (isSettingsTamperTarget) nonExpiredSessions.first() else null
-        targetSession ?: return
+        // 4. V3 Allowlist check: if NOT Settings/Installer and package is explicitly allowed in active session -> ALLOW
+        if (!isSettingsOrInstaller) {
+            val isAllowedInActiveSession = nonExpiredSessions.any { session ->
+                session.appResults.any { it.packageName == pkg }
+            }
+            if (isAllowedInActiveSession) {
+                return
+            }
+        }
 
-        // Throttle duplicate launches for rapid window transitions
+        // 5. Everything else (any unselected app OR Settings / Package Installer / Role chooser) -> BLOCK!
         if (pkg == lastBlockedPackage && now - lastBlockedLaunchMillis < 700L) {
             return
         }
@@ -127,8 +152,8 @@ class InvisibleLockerAccessibilityService : AccessibilityService() {
                     Intent.FLAG_ACTIVITY_SINGLE_TOP,
             )
             putExtra(BlockingActivity.EXTRA_PACKAGE_NAME, pkg)
-            putExtra(BlockingActivity.EXTRA_SESSION_ID, targetSession.id)
-            putExtra(BlockingActivity.EXTRA_REASON_SETTINGS_LOCK, isSettingsTamperTarget)
+            putExtra(BlockingActivity.EXTRA_SESSION_ID, primarySession.id)
+            putExtra(BlockingActivity.EXTRA_REASON_SETTINGS_LOCK, isSettingsOrInstaller)
         }
         startActivity(blockIntent)
     }
@@ -146,7 +171,6 @@ class InvisibleLockerAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         _isRunning.value = false
         sessionJob?.cancel()
-        prefsJob?.cancel()
         serviceScope.cancel()
         super.onDestroy()
     }
@@ -157,7 +181,7 @@ class InvisibleLockerAccessibilityService : AccessibilityService() {
         if (hasActive) {
             app.container.notificationController.notifyRestorationAttentionRequired(
                 vaultName = "App Guard Disabled",
-                reason = "Accessibility Service was disabled while a focus session is active. Re-enable it to resume app and Settings protection.",
+                reason = "Accessibility Service stopped while a focus session is active. Re-enable Accessibility & set Battery -> Unrestricted.",
             )
         }
     }

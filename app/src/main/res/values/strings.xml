@@ -3,10 +3,10 @@
     <string name="app_name">Invisible Locker</string>
     <string name="launcher_home_label">Invisible Locker Home</string>
     <string name="accessibility_service_label">Invisible Locker App Guard</string>
-    <string name="accessibility_service_description">Detects foreground app package transitions during active focus sessions so Invisible Locker can display its blocking screen and protect Settings/Uninstaller while keeping Wi-Fi, Bluetooth, Data, and Phone Calls accessible. Never reads typed text, passwords, or messages.</string>
-    <string name="notification_channel_name">Vault Status &amp; Restoration</string>
-    <string name="notification_channel_desc">Notifies when a focus vault timer finishes, requires recovery, or detects disabled protection.</string>
+    <string name="accessibility_service_description">Detects foreground app package transitions during active Allowlist focus sessions so ONLY your selected allowed apps can run while locking other apps and Settings/Uninstaller (keeping Wi-Fi, Bluetooth, Data, and Phone Calls accessible). Never reads typed text, passwords, or messages.</string>
+    <string name="notification_channel_name">Focus Status &amp; Restoration</string>
+    <string name="notification_channel_desc">Notifies when a focus session finishes, requires recovery, or detects disabled protection.</string>
     <string name="device_admin_label">Invisible Locker Uninstall Guard</string>
-    <string name="device_admin_description">Prevents accidental or impulsive uninstallation of Invisible Locker unless explicitly deactivated.</string>
+    <string name="device_admin_description">Prevents accidental or impulsive uninstallation of Invisible Locker unless explicitly deactivated after timers complete.</string>
     <string name="device_admin_disable_warning">Warning: Deactivating Device Admin will allow Invisible Locker to be uninstalled.</string>
 </resources>

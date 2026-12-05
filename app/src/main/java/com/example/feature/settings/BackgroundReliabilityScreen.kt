@@ -49,8 +49,10 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.core.i18n.LocalAppStrings
 import com.example.core.model.AppLanguage
 import com.example.core.model.CapabilityReport
+import com.example.ui.components.ChipTone
 import com.example.ui.components.MonochromeCard
 import com.example.ui.components.MonochromeOutlinedButton
+import com.example.ui.components.MonochromePrimaryButton
 import com.example.ui.components.StatusChip
 import com.example.ui.theme.LocalMonochromePalette
 
@@ -67,6 +69,7 @@ fun BackgroundReliabilityScreen(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val isBn = language == AppLanguage.BENGALI
+    val batteryFullyUnrestricted = capabilities.batteryOptimizationIgnored && capabilities.backgroundUnrestricted
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -113,12 +116,12 @@ fun BackgroundReliabilityScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item {
-                    MonochromeCard(elevated = true) {
+                    MonochromeCard(elevated = true, accentColor = palette.primaryAccent) {
                         Text(
                             text = if (isBn) {
-                                "অ্যান্ড্রয়েড ব্যাকগ্রাউন্ড সীমাবদ্ধতা ও নির্ভরযোগ্যতা"
+                                "V3 কিপ-অ্যালাইভ ও অ্যাক্সেসিবিলিটি সুরক্ষা"
                             } else {
-                                "Keep Focus Blocking Reliable"
+                                "V3 Keep-Alive & Accessibility Stability"
                             },
                             style = MaterialTheme.typography.titleMedium,
                             color = palette.primaryText,
@@ -126,9 +129,9 @@ fun BackgroundReliabilityScreen(
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = if (isBn) {
-                                "অনেক অ্যান্ড্রয়েড ডিভাইস ব্যাটারি বাঁচাতে ব্যাকগ্রাউন্ড সার্ভিস বন্ধ করে দেয়। তবে টাইমারের ডেডলাইন রুম ডাটাবেসে সংরক্ষিত থাকায় অ্যাপ বা ফোন রিবুট হলেও টাইমার হারায় না।"
+                                "সেশন চলাকালীন Invisible Locker এখন একটি Play-সম্মত Keep-Alive ফোরগ্রাউন্ড সার্ভিস চালায় এবং একই সাথে PowerManager ও Background Restriction উভয়ই যাচাই করে—ফলে অ্যাক্সেসিবিলিটি সার্ভিস সহজে বন্ধ হয় না।"
                             } else {
-                                "Android OEMs aggressively hibernate background processes to save battery. Session deadlines remain persisted in Room across app kills and reboots, while these steps keep Accessibility detection responsive."
+                                "During active sessions, Invisible Locker runs a dedicated Keep-Alive foreground service and verifies BOTH battery optimization and background restriction flags so Android won't silently freeze AccessibilityService."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = palette.secondaryText,
@@ -136,50 +139,70 @@ fun BackgroundReliabilityScreen(
                     }
                 }
 
-                // Battery optimization check
+                // Direct App Info -> Battery -> Unrestricted
                 item {
-                    MonochromeCard {
+                    MonochromeCard(
+                        elevated = !batteryFullyUnrestricted,
+                        accentColor = if (batteryFullyUnrestricted) palette.successAccent else palette.warningAccent,
+                    ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                Icon(Icons.Outlined.BatteryAlert, contentDescription = null, tint = palette.primaryText)
+                                Icon(
+                                    Icons.Outlined.BatteryAlert,
+                                    contentDescription = null,
+                                    tint = if (batteryFullyUnrestricted) palette.successAccent else palette.warningAccent,
+                                )
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Column {
                                     Text(
-                                        text = if (isBn) "ব্যাটারি অপ্টিমাইজেশন" else "Battery Optimization",
+                                        text = if (isBn) "ব্যাটারি ও ব্যাকগ্রাউন্ড ব্যবহার" else "Battery & Background Usage",
                                         style = MaterialTheme.typography.titleSmall,
                                         color = palette.primaryText,
                                     )
                                     Text(
-                                        text = if (isBn) "অ্যাপ ইনফো -> ব্যাটারি -> Unrestricted নির্বাচন করুন" else "Set Invisible Locker to Unrestricted / Don't optimize",
+                                        text = if (isBn) {
+                                            "App Info -> Battery -> Unrestricted এবং Allow background usage চালু করুন"
+                                        } else {
+                                            "Tap below -> Battery -> Select 'Unrestricted' & Allow background usage"
+                                        },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = palette.secondaryText,
                                     )
                                 }
                             }
                             StatusChip(
-                                label = if (capabilities.batteryOptimizationIgnored) "Unrestricted" else "Optimized",
+                                label = if (batteryFullyUnrestricted) "Unrestricted" else "Restricted",
                                 icon = Icons.Outlined.CheckCircle,
-                                inverted = capabilities.batteryOptimizationIgnored,
+                                inverted = true,
+                                tone = if (batteryFullyUnrestricted) ChipTone.SUCCESS else ChipTone.WARNING,
                             )
                         }
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(12.dp))
+                        MonochromePrimaryButton(
+                            text = if (isBn) "অ্যাপ ব্যাটারি সেটিংস খুলুন (App Info)" else "Open App Info -> Battery Settings",
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                            data = Uri.parse("package:${context.packageName}")
+                                        },
+                                    )
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("reliability_app_info_button"),
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
                         MonochromeOutlinedButton(
-                            text = if (isBn) "ব্যাটারি অপ্টিমাইজেশন সেটিংস" else "Open Battery Optimization List",
+                            text = if (isBn) "ব্যাটারি অপ্টিমাইজেশন তালিকা খুলুন" else "Open System Battery Optimization List",
                             onClick = {
                                 runCatching {
                                     context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-                                }.onFailure {
-                                    runCatching {
-                                        context.startActivity(
-                                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                                                data = Uri.parse("package:${context.packageName}")
-                                            },
-                                        )
-                                    }
                                 }
                             },
                             modifier = Modifier
@@ -189,14 +212,14 @@ fun BackgroundReliabilityScreen(
                     }
                 }
 
-                // Background Activity & App Info
+                // OEM Checklist
                 item {
                     MonochromeCard {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Outlined.PhoneAndroid, contentDescription = null, tint = palette.primaryText)
+                            Icon(Icons.Outlined.PhoneAndroid, contentDescription = null, tint = palette.primaryAccent)
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(
-                                text = if (isBn) "OEM ব্যাকগ্রাউন্ড গাইড (Samsung / Xiaomi / Oppo / Vivo / OnePlus)" else "OEM Battery & Auto-Start Checklist",
+                                text = if (isBn) "OEM ব্যাকগ্রাউন্ড গাইড (Samsung / Xiaomi / Oppo / Vivo)" else "OEM Battery & Auto-Start Checklist",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = palette.primaryText,
                             )
@@ -217,22 +240,6 @@ fun BackgroundReliabilityScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = palette.secondaryText,
                         )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        MonochromeOutlinedButton(
-                            text = if (isBn) "অ্যাপ ইনফো খুলুন" else "Open Invisible Locker App Info",
-                            onClick = {
-                                runCatching {
-                                    context.startActivity(
-                                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                                            data = Uri.parse("package:${context.packageName}")
-                                        },
-                                    )
-                                }
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("reliability_app_info_button"),
-                        )
                     }
                 }
 
@@ -240,7 +247,7 @@ fun BackgroundReliabilityScreen(
                 item {
                     MonochromeCard {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Outlined.AccessibilityNew, contentDescription = null, tint = palette.primaryText)
+                            Icon(Icons.Outlined.AccessibilityNew, contentDescription = null, tint = palette.primaryAccent)
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(
                                 text = if (isBn) "অ্যাক্সেসিবিলিটি এবং নোটিফিকেশন শর্টকাট" else "Service & Alert Shortcuts",
@@ -285,28 +292,7 @@ fun BackgroundReliabilityScreen(
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }
-                    }
-                }
-
-                // Honest disclaimer
-                item {
-                    MonochromeCard {
-                        Text(
-                            text = if (isBn) "সৎ সীমাবদ্ধতা" else "Honest Android Disclaimer",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = palette.primaryText,
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = if (isBn) {
-                                "কোনো সাধারণ অ্যান্ড্রয়েড অ্যাপ নির্মাতার ব্যাটারি-সেভিং বা Force Stop সিদ্ধান্তের বিরুদ্ধে ১০০% গ্যারান্টি দিতে পারে না। তবে পুনরুদ্ধার ওয়ার্কার ও বুট রিসিভার সময়মতো সেশন যাচাই করে।"
-                            } else {
-                                "No ordinary Android app can guarantee immunity if the user force-stops the app or if an OEM OS kills Accessibility services. However, persisted deadlines ensure your apps are always restored accurately on launch, alarm, or reboot."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = palette.secondaryText,
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
                         MonochromeOutlinedButton(
                             text = if (isBn) "অবস্থা রিফ্রেশ করুন" else "Refresh Status",
                             icon = Icons.Outlined.Refresh,

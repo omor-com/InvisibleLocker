@@ -41,6 +41,10 @@ class ProtectionExemptionTest {
             "com.android.settings.accessibility.AccessibilitySettings",
             "com.android.packageinstaller.UninstallerActivity",
             "com.android.settings.security.SecuritySettings",
+            "com.android.settings.applications.DefaultAppSettings",
+            "com.android.settings.applications.ManageDefaultApps",
+            "com.android.settings.HomeSettings",
+            "com.android.permissioncontroller.role.ui.DefaultAppActivity",
         )
 
         blockedClasses.forEach { cls ->
@@ -49,6 +53,28 @@ class ProtectionExemptionTest {
                 AndroidInstalledAppRepository.isSafeConnectivitySettingsClass(cls),
             )
         }
+    }
+
+    @Test
+    fun `runtime permission prompt is allowed while permission controller role or manager screens stay blocked`() {
+        assertTrue(
+            AndroidInstalledAppRepository.isSafeRuntimePermissionDialog(
+                "com.google.android.permissioncontroller",
+                "com.android.permissioncontroller.permission.ui.GrantPermissionsActivity",
+            ),
+        )
+        assertFalse(
+            AndroidInstalledAppRepository.isSafeRuntimePermissionDialog(
+                "com.google.android.permissioncontroller",
+                "com.android.permissioncontroller.role.ui.DefaultAppActivity",
+            ),
+        )
+        assertFalse(
+            AndroidInstalledAppRepository.isSafeRuntimePermissionDialog(
+                "com.android.settings",
+                "com.android.settings.permission.ui.GrantPermissionsActivity",
+            ),
+        )
     }
 
     @Test

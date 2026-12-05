@@ -31,6 +31,7 @@ class SessionCoordinator(
     private val notificationController: NotificationController,
     private val permissionStatusRepository: PermissionStatusRepository? = null,
     private val preferencesRepository: UserPreferencesRepository? = null,
+    private val keepAliveController: SessionKeepAliveController? = null,
     private val clock: Clock,
 ) {
     private val stateMutex = Mutex()
@@ -68,19 +69,28 @@ class SessionCoordinator(
             )
         }
 
-        // Validate permissions honestly without faking availability.
+        // V3 Strict Pre-Start Permission Gate: verify all mandatory permissions before starting.
         val capabilities = capabilityChecker.inspectCapabilities()
         permissionStatusRepository?.upsertPermissionStatuses(capabilityChecker.buildPermissionStatusRecords())
-        if (!capabilities.accessibilityServiceEnabled && mode == EnforcementMode.ACCESSIBILITY_BLOCK) {
-            return Result.failure(
-                IllegalStateException("Accessibility Service must be enabled in Permission Center before starting App Guard."),
-            )
+        val missingReasons = buildList {
+            if (!capabilities.accessibilityServiceEnabled) {
+                add("Accessibility Service")
+            }
+            if (!capabilities.deviceAdminEnabled) {
+                add("Device Admin Uninstall Protection")
+            }
+            if (!capabilities.notificationsGranted) {
+                add("Notifications")
+            }
+            if (mode == EnforcementMode.LAUNCHER_AND_ACCESSIBILITY && !capabilities.customLauncherDefault) {
+                add("Default Home Launcher (Mode B)")
+            }
         }
-        if (mode == EnforcementMode.LAUNCHER_AND_ACCESSIBILITY &&
-            !capabilities.accessibilityServiceEnabled && !capabilities.customLauncherDefault
-        ) {
+        if (missingReasons.isNotEmpty()) {
             return Result.failure(
-                IllegalStateException("Enable Accessibility Service or set Invisible Locker Home as default launcher before starting."),
+                IllegalStateException(
+                    "Missing required permissions before starting: ${missingReasons.joinToString(", ")}. Grant them in the gate above.",
+                ),
             )
         }
 
@@ -171,6 +181,7 @@ class SessionCoordinator(
         )
         sessionRepository.saveSessionWithResults(activeSession, appliedResults)
         timerScheduler.scheduleSessionDeadline(activeSession.id, activeSession.deadlineEpochMillis, now)
+        keepAliveController?.syncKeepAlive(sessionRepository.getPendingOrActiveSessions())
         return Result.success(activeSession)
     }
 
@@ -210,6 +221,7 @@ class SessionCoordinator(
                 timerScheduler.scheduleSessionDeadline(session.id, session.deadlineEpochMillis, now)
             }
         }
+        keepAliveController?.syncKeepAlive(sessionRepository.getPendingOrActiveSessions())
     }
 
     suspend fun retryRestorationNow(sessionId: String): Result<LockSession> = stateMutex.withLock {
@@ -241,6 +253,7 @@ class SessionCoordinator(
             ),
             maxRetriesExceeded = false,
         )
+        keepAliveController?.syncKeepAlive(sessionRepository.getPendingOrActiveSessions())
         return Result.success(restored)
     }
 

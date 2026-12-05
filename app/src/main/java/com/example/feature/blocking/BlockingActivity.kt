@@ -8,10 +8,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -28,11 +31,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bluetooth
 import androidx.compose.material.icons.outlined.Call
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -49,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.InvisibleLockerApplication
 import com.example.MainActivity
+import com.example.core.datastore.UserPreferences
 import com.example.core.i18n.LocalAppStrings
 import com.example.core.i18n.stringsFor
 import com.example.core.model.SessionStatus
@@ -56,6 +62,7 @@ import com.example.core.time.TimerCalculator
 import com.example.domain.model.LockSession
 import com.example.ui.components.AppBrandLogo
 import com.example.ui.components.AppPackageIcon
+import com.example.ui.components.ChipTone
 import com.example.ui.components.MonochromeCard
 import com.example.ui.components.MonochromeOutlinedButton
 import com.example.ui.components.MonochromePrimaryButton
@@ -79,7 +86,7 @@ class BlockingActivity : ComponentActivity() {
 
         setContent {
             val prefs by app.container.preferencesRepository.preferences.collectAsStateWithLifecycle(
-                initialValue = com.example.core.datastore.UserPreferences(),
+                initialValue = UserPreferences(),
             )
             val session by app.container.sessionRepository.observeSession(sessionId)
                 .collectAsStateWithLifecycle(initialValue = null)
@@ -110,6 +117,10 @@ class BlockingActivity : ComponentActivity() {
                         isSettingsLock = isSettingsLock,
                         session = session,
                         nowMillis = nowMillis,
+                        onOpenAllowedApp = { pkg ->
+                            app.container.installedAppRepository.launchApp(pkg)
+                            finish()
+                        },
                         onOpenWifiData = { openWifiConnectivityPanel() },
                         onOpenBluetooth = { openBluetoothSettings() },
                         onOpenDialer = { openDefaultDialer() },
@@ -161,6 +172,7 @@ class BlockingActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BlockingScreenContent(
     packageName: String,
@@ -168,6 +180,7 @@ private fun BlockingScreenContent(
     isSettingsLock: Boolean,
     session: LockSession?,
     nowMillis: Long,
+    onOpenAllowedApp: (String) -> Unit,
     onOpenWifiData: () -> Unit,
     onOpenBluetooth: () -> Unit,
     onOpenDialer: () -> Unit,
@@ -181,6 +194,7 @@ private fun BlockingScreenContent(
         val idx = (packageName.hashCode().let { if (it < 0) -it else it }) % strings.motivationalQuotes.size
         strings.motivationalQuotes[idx]
     }
+    val allowedApps = session?.appResults.orEmpty()
 
     Box(
         modifier = Modifier
@@ -204,11 +218,15 @@ private fun BlockingScreenContent(
                 label = strings.statusActiveSession,
                 icon = Icons.Outlined.Lock,
                 inverted = true,
+                tone = ChipTone.DANGER,
             )
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            MonochromeCard(elevated = true) {
+            MonochromeCard(
+                elevated = true,
+                accentColor = palette.dangerAccent,
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -228,18 +246,18 @@ private fun BlockingScreenContent(
                         Text(
                             text = if (isSettingsLock) appLabel else strings.blockingTitle,
                             style = MaterialTheme.typography.bodySmall,
-                            color = palette.secondaryText,
+                            color = palette.dangerAccent,
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(22.dp))
 
             Text(
                 text = TimerCalculator.formatCountdown(remaining),
                 style = MaterialTheme.typography.displayLarge,
-                color = palette.primaryText,
+                color = palette.primaryAccent,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.testTag("blocking_countdown_text"),
             )
@@ -254,7 +272,7 @@ private fun BlockingScreenContent(
                 )
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(16.dp))
             Text(
                 text = quote,
                 style = MaterialTheme.typography.bodyLarge,
@@ -270,7 +288,53 @@ private fun BlockingScreenContent(
                 textAlign = TextAlign.Center,
             )
 
-            Spacer(modifier = Modifier.height(24.dp))
+            if (allowedApps.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(18.dp))
+                MonochromeCard(accentColor = palette.successAccent) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        StatusChip(
+                            label = "Allowed Now (${allowedApps.size})",
+                            icon = Icons.Outlined.CheckCircle,
+                            inverted = true,
+                            tone = ChipTone.SUCCESS,
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        allowedApps.forEach { allowed ->
+                            Surface(
+                                onClick = { onOpenAllowedApp(allowed.packageName) },
+                                shape = MaterialTheme.shapes.small,
+                                color = palette.elevatedSurface,
+                                border = BorderStroke(1.dp, palette.successAccent.copy(alpha = 0.45f)),
+                                modifier = Modifier.testTag("blocking_open_allowed_${allowed.packageName}"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    AppPackageIcon(
+                                        packageName = allowed.packageName,
+                                        appLabel = allowed.appLabel,
+                                        size = 24.dp,
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = allowed.appLabel,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = palette.primaryText,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(20.dp))
 
             // Quick always-allowed Essential Shortcuts (Wi-Fi / Mobile Data, Bluetooth, Phone Calls)
             Row(

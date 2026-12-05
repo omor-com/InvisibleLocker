@@ -44,6 +44,7 @@ import com.example.core.model.CapabilityReport
 import com.example.core.model.EnforcementMode
 import com.example.domain.model.VaultSummary
 import com.example.ui.components.AppPackageIcon
+import com.example.ui.components.ChipTone
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.MonochromeCard
 import com.example.ui.components.MonochromeOutlinedButton
@@ -73,7 +74,7 @@ fun VaultDetailScreen(
             TopAppBar(
                 title = {
                     Text(
-                        text = vault?.name ?: "Vault",
+                        text = vault?.name ?: "Focus Profile",
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -106,7 +107,7 @@ fun VaultDetailScreen(
         ) {
             if (vault == null) {
                 Text(
-                    text = "Vault not found.",
+                    text = "Profile not found.",
                     style = MaterialTheme.typography.bodyLarge,
                     color = palette.secondaryText,
                     modifier = Modifier.padding(24.dp),
@@ -119,21 +120,22 @@ fun VaultDetailScreen(
                     contentPadding = PaddingValues(20.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    if (!capabilities.accessibilityServiceEnabled) {
+                    if (!capabilities.isReadyForAppBlocking) {
                         item {
                             MonochromeCard(
                                 elevated = true,
+                                accentColor = palette.warningAccent,
                                 onClick = onOpenPermissionCenter,
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(
                                         imageVector = Icons.Outlined.AccessibilityNew,
                                         contentDescription = null,
-                                        tint = palette.primaryText,
+                                        tint = palette.warningAccent,
                                     )
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Text(
-                                        text = "Accessibility Service Off — Tap to open Permission Center",
+                                        text = "Permissions Needed Before Starting — Tap Permission Center",
                                         style = MaterialTheme.typography.titleSmall,
                                         color = palette.primaryText,
                                     )
@@ -143,7 +145,10 @@ fun VaultDetailScreen(
                     }
 
                     item {
-                        MonochromeCard(elevated = !vault.isEditable) {
+                        MonochromeCard(
+                            elevated = !vault.isEditable,
+                            accentColor = if (!vault.isEditable) palette.primaryAccent else palette.successAccent,
+                        ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -151,12 +156,12 @@ fun VaultDetailScreen(
                             ) {
                                 Column {
                                     Text(
-                                        text = "${vault.apps.size} Selected App(s)",
+                                        text = "${vault.apps.size} Allowed App(s)",
                                         style = MaterialTheme.typography.titleMedium,
                                         color = palette.primaryText,
                                     )
                                     Text(
-                                        text = "Guard: ${preferredMode.shortLabel}",
+                                        text = "Mode: ${preferredMode.shortLabel} • Others Locked",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = palette.secondaryText,
                                     )
@@ -165,6 +170,7 @@ fun VaultDetailScreen(
                                     label = vault.displayStatus.label,
                                     icon = Icons.Outlined.Lock,
                                     inverted = !vault.isEditable,
+                                    tone = if (!vault.isEditable) ChipTone.PRIMARY else ChipTone.SUCCESS,
                                 )
                             }
 
@@ -172,7 +178,7 @@ fun VaultDetailScreen(
 
                             if (!vault.isEditable && vault.activeSession != null) {
                                 Text(
-                                    text = "This vault is locked until the timer ends and restoration completes.",
+                                    text = "This profile is locked until the timer completes. Only these allowed apps (+ essentials) work right now.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = palette.secondaryText,
                                 )
@@ -191,7 +197,7 @@ fun VaultDetailScreen(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
                                     MonochromeOutlinedButton(
-                                        text = "Select Apps",
+                                        text = "Choose Allowed",
                                         onClick = onAddApps,
                                         icon = Icons.Outlined.Add,
                                         modifier = Modifier
@@ -216,9 +222,9 @@ fun VaultDetailScreen(
                         item {
                             EmptyStatePanel(
                                 icon = Icons.Outlined.Apps,
-                                title = "No apps in this vault",
-                                body = "Select installed launchable apps to block when this vault's focus timer is running.",
-                                actionLabel = "Add Apps",
+                                title = "No allowed apps chosen yet",
+                                body = "Select the apps you CAN use during this focus session. Every other non-essential app and Settings will be blocked automatically.",
+                                actionLabel = "Choose Allowed Apps",
                                 actionTestTag = "vault_detail_empty_add_button",
                                 onAction = onAddApps,
                             )
@@ -252,9 +258,9 @@ fun VaultDetailScreen(
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                         Text(
-                                            text = app.operationStatus.name,
+                                            text = "Allowed during session",
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = palette.secondaryText,
+                                            color = palette.successAccent,
                                         )
                                     }
                                     if (vault.isEditable) {

@@ -21,7 +21,9 @@ import com.example.platform.notifications.AndroidNotificationController
 import com.example.platform.notifications.NotificationController
 import com.example.platform.packages.AndroidInstalledAppRepository
 import com.example.platform.packages.InstalledAppRepository
+import com.example.platform.restoration.AndroidSessionKeepAliveController
 import com.example.platform.restoration.SessionCoordinator
+import com.example.platform.restoration.SessionKeepAliveController
 
 class AppContainer(application: Application) {
     val clock: Clock = SystemClockImpl()
@@ -50,6 +52,7 @@ class AppContainer(application: Application) {
     )
     val timerScheduler: TimerScheduler = AndroidTimerScheduler(application)
     val notificationController: NotificationController = AndroidNotificationController(application)
+    val keepAliveController: SessionKeepAliveController = AndroidSessionKeepAliveController(application)
     val sessionCoordinator: SessionCoordinator = SessionCoordinator(
         vaultRepository = vaultRepository,
         sessionRepository = sessionRepository,
@@ -59,6 +62,7 @@ class AppContainer(application: Application) {
         notificationController = notificationController,
         permissionStatusRepository = permissionStatusRepository,
         preferencesRepository = preferencesRepository,
+        keepAliveController = keepAliveController,
         clock = clock,
     )
 }

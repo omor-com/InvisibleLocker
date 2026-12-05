@@ -34,8 +34,8 @@ interface PackageEnforcementController {
 }
 
 /**
- * V2 enforcement controller using legitimate AccessibilityService app-launch blocking
- * and optional Invisible Locker Home launcher visibility — without Device Owner or Device Admin.
+ * V3 enforcement controller using AccessibilityService Allowlist app-launch guarding,
+ * Device Admin uninstall protection, and Mode B Dedicated Focus Home launcher.
  */
 class AndroidPackageEnforcementController(
     private val context: Context,
@@ -48,7 +48,7 @@ class AndroidPackageEnforcementController(
         return when (mode) {
             EnforcementMode.ACCESSIBILITY_BLOCK -> capabilities.accessibilityServiceEnabled
             EnforcementMode.LAUNCHER_AND_ACCESSIBILITY ->
-                capabilities.accessibilityServiceEnabled || capabilities.customLauncherDefault
+                capabilities.accessibilityServiceEnabled && capabilities.customLauncherDefault
         }
     }
 

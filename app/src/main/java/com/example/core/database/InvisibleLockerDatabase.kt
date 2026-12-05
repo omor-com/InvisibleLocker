@@ -44,13 +44,18 @@ abstract class InvisibleLockerDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE vault_apps ADD COLUMN addedAt INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("DROP INDEX IF EXISTS index_vault_apps_packageName")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_vault_apps_vaultId ON vault_apps(vaultId)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_vault_apps_packageName ON vault_apps(packageName)")
 
                 db.execSQL("ALTER TABLE lock_sessions ADD COLUMN scheduledStartEpochMillis INTEGER")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_lock_sessions_vaultId ON lock_sessions(vaultId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_lock_sessions_status ON lock_sessions(status)")
 
                 db.execSQL("ALTER TABLE session_app_results ADD COLUMN blockingStatus TEXT NOT NULL DEFAULT 'PENDING'")
                 db.execSQL("ALTER TABLE session_app_results ADD COLUMN restorationStatus TEXT NOT NULL DEFAULT 'PENDING'")
                 db.execSQL("ALTER TABLE session_app_results ADD COLUMN lastCheckedAt INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_session_app_results_sessionId ON session_app_results(sessionId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_session_app_results_packageName ON session_app_results(packageName)")
 
                 db.execSQL(
                     """

@@ -4,6 +4,10 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.util.LruCache
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -34,6 +38,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,6 +46,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -54,6 +61,31 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.ui.theme.LocalMonochromePalette
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * In-memory bounded icon cache so scrolling long installed-app lists never
+ * decodes drawables repeatedly on the main thread (eliminates list scroll lag).
+ */
+private object AppIconMemoryCache {
+    private val cache = LruCache<String, ImageBitmap>(180)
+
+    fun get(packageName: String): ImageBitmap? = synchronized(cache) { cache.get(packageName) }
+
+    fun put(packageName: String, bmp: ImageBitmap) {
+        synchronized(cache) { cache.put(packageName, bmp) }
+    }
+}
+
+enum class ChipTone {
+    NEUTRAL,
+    PRIMARY,
+    SUCCESS,
+    WARNING,
+    DANGER,
+    SUPPORT,
+}
 
 @Composable
 fun AppBrandLogo(
@@ -64,15 +96,21 @@ fun AppBrandLogo(
     Box(
         modifier = modifier
             .size(size)
-            .clip(RoundedCornerShape(12.dp))
-            .background(palette.background)
-            .border(1.dp, palette.divider, RoundedCornerShape(12.dp)),
+            .clip(RoundedCornerShape(14.dp))
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(palette.primaryAccent, palette.secondaryAccent),
+                ),
+            )
+            .border(1.5.dp, palette.primaryAccent.copy(alpha = 0.5f), RoundedCornerShape(14.dp)),
         contentAlignment = Alignment.Center,
     ) {
         Image(
             painter = painterResource(id = R.drawable.brand_logo),
             contentDescription = "Invisible Locker logo",
-            modifier = Modifier.size(size),
+            modifier = Modifier
+                .size(size - 4.dp)
+                .clip(RoundedCornerShape(12.dp)),
             contentScale = ContentScale.Crop,
         )
     }
@@ -82,18 +120,29 @@ fun AppBrandLogo(
 fun MonochromeCard(
     modifier: Modifier = Modifier,
     elevated: Boolean = false,
+    accentColor: Color? = null,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val palette = LocalMonochromePalette.current
-    val containerColor = if (elevated) palette.elevatedSurface else palette.surface
+    val containerColor = when {
+        accentColor != null -> accentColor.copy(alpha = if (palette.isDark) 0.14f else 0.08f)
+        elevated -> palette.elevatedSurface
+        else -> palette.surface
+    }
+    val borderColor = when {
+        accentColor != null -> accentColor.copy(alpha = 0.45f)
+        elevated -> palette.primaryAccent.copy(alpha = 0.35f)
+        else -> palette.divider
+    }
+
     if (onClick != null) {
         Surface(
             onClick = onClick,
             modifier = modifier.fillMaxWidth(),
             shape = MaterialTheme.shapes.medium,
             color = containerColor,
-            border = BorderStroke(1.dp, palette.divider),
+            border = BorderStroke(1.dp, borderColor),
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
@@ -105,7 +154,7 @@ fun MonochromeCard(
             modifier = modifier.fillMaxWidth(),
             shape = MaterialTheme.shapes.medium,
             color = containerColor,
-            border = BorderStroke(1.dp, palette.divider),
+            border = BorderStroke(1.dp, borderColor),
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
@@ -120,18 +169,59 @@ fun StatusChip(
     label: String,
     icon: ImageVector,
     inverted: Boolean = false,
+    tone: ChipTone = if (inverted) ChipTone.PRIMARY else ChipTone.NEUTRAL,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalMonochromePalette.current
-    val bg = if (inverted) palette.primaryText else palette.elevatedSurface
-    val fg = if (inverted) palette.background else palette.primaryText
-    val border = if (inverted) palette.primaryText else palette.divider
+    val (targetBg, targetFg, targetBorder) = when (tone) {
+        ChipTone.PRIMARY -> Triple(
+            palette.primaryAccent,
+            palette.onAccent,
+            palette.primaryAccent,
+        )
+        ChipTone.SUCCESS -> Triple(
+            palette.successAccent.copy(alpha = if (inverted) 1f else 0.16f),
+            if (inverted) palette.onAccent else palette.successAccent,
+            palette.successAccent,
+        )
+        ChipTone.WARNING -> Triple(
+            palette.warningAccent.copy(alpha = if (inverted) 1f else 0.16f),
+            if (inverted) palette.onAccent else palette.warningAccent,
+            palette.warningAccent,
+        )
+        ChipTone.DANGER -> Triple(
+            palette.dangerAccent.copy(alpha = if (inverted) 1f else 0.16f),
+            if (inverted) palette.onAccent else palette.dangerAccent,
+            palette.dangerAccent,
+        )
+        ChipTone.SUPPORT -> Triple(
+            palette.supportAccent.copy(alpha = if (inverted) 1f else 0.16f),
+            if (inverted) palette.onAccent else palette.supportAccent,
+            palette.supportAccent,
+        )
+        ChipTone.NEUTRAL -> Triple(
+            palette.elevatedSurface,
+            palette.primaryText,
+            palette.divider,
+        )
+    }
+
+    val bg by animateColorAsState(
+        targetValue = targetBg,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "chip_bg",
+    )
+    val fg by animateColorAsState(
+        targetValue = targetFg,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "chip_fg",
+    )
 
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(6.dp),
+        shape = RoundedCornerShape(8.dp),
         color = bg,
-        border = BorderStroke(1.dp, border),
+        border = BorderStroke(1.dp, targetBorder.copy(alpha = 0.7f)),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -164,18 +254,31 @@ fun AppPackageIcon(
 ) {
     val context = LocalContext.current
     val palette = LocalMonochromePalette.current
-    val bitmap: ImageBitmap? = remember(packageName) {
-        try {
-            val drawable = context.packageManager.getApplicationIcon(packageName)
-            drawableToBitmap(drawable).asImageBitmap()
-        } catch (_: Exception) {
-            null
+    var bitmap by remember(packageName) {
+        mutableStateOf(AppIconMemoryCache.get(packageName))
+    }
+
+    LaunchedEffect(packageName) {
+        if (bitmap == null) {
+            val loaded = withContext(Dispatchers.IO) {
+                try {
+                    val drawable = context.packageManager.getApplicationIcon(packageName)
+                    drawableToBitmap(drawable).asImageBitmap()
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            if (loaded != null) {
+                AppIconMemoryCache.put(packageName, loaded)
+                bitmap = loaded
+            }
         }
     }
 
-    if (bitmap != null) {
+    val currentBmp = bitmap
+    if (currentBmp != null) {
         Image(
-            bitmap = bitmap,
+            bitmap = currentBmp,
             contentDescription = "$appLabel icon",
             modifier = modifier
                 .size(size)
@@ -195,7 +298,7 @@ fun AppPackageIcon(
             Icon(
                 imageVector = Icons.Outlined.Apps,
                 contentDescription = "$appLabel placeholder icon",
-                tint = palette.secondaryText,
+                tint = palette.secondaryAccent,
                 modifier = Modifier.size(20.dp),
             )
         }
@@ -206,8 +309,8 @@ private fun drawableToBitmap(drawable: Drawable): Bitmap {
     if (drawable is BitmapDrawable && drawable.bitmap != null) {
         return drawable.bitmap
     }
-    val width = drawable.intrinsicWidth.takeIf { it > 0 } ?: 96
-    val height = drawable.intrinsicHeight.takeIf { it > 0 } ?: 96
+    val width = drawable.intrinsicWidth.takeIf { it in 1..256 } ?: 96
+    val height = drawable.intrinsicHeight.takeIf { it in 1..256 } ?: 96
     val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
     drawable.setBounds(0, 0, canvas.width, canvas.height)
@@ -226,7 +329,7 @@ fun EmptyStatePanel(
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalMonochromePalette.current
-    MonochromeCard(modifier = modifier) {
+    MonochromeCard(modifier = modifier, elevated = true) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -235,17 +338,17 @@ fun EmptyStatePanel(
         ) {
             Box(
                 modifier = Modifier
-                    .size(52.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(palette.elevatedSurface)
-                    .border(1.dp, palette.divider, RoundedCornerShape(12.dp)),
+                    .size(56.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(palette.primaryAccent.copy(alpha = 0.16f))
+                    .border(1.dp, palette.primaryAccent.copy(alpha = 0.4f), RoundedCornerShape(14.dp)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = palette.primaryText,
-                    modifier = Modifier.size(26.dp),
+                    tint = palette.primaryAccent,
+                    modifier = Modifier.size(28.dp),
                 )
             }
             Spacer(modifier = Modifier.height(14.dp))
@@ -266,8 +369,8 @@ fun EmptyStatePanel(
                     onClick = onAction,
                     modifier = Modifier.testTag(actionTestTag),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = palette.primaryText,
-                        contentColor = palette.background,
+                        containerColor = palette.primaryAccent,
+                        contentColor = palette.onAccent,
                     ),
                 ) {
                     Text(actionLabel)
@@ -299,7 +402,7 @@ fun VaultNameDialog(
         text = {
             Column {
                 Text(
-                    text = "Give this vault a clear, recognizable name (1-40 characters).",
+                    text = "Give this focus profile a clear name (1-40 characters).",
                     style = MaterialTheme.typography.bodySmall,
                     color = palette.secondaryText,
                 )
@@ -308,19 +411,19 @@ fun VaultNameDialog(
                     value = name,
                     onValueChange = { if (it.length <= 40) name = it },
                     singleLine = true,
-                    label = { Text("Vault name") },
-                    placeholder = { Text("e.g. Deep Focus") },
+                    label = { Text("Focus profile name") },
+                    placeholder = { Text("e.g. Deep Study / Work") },
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("vault_name_input"),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = palette.primaryText,
+                        focusedBorderColor = palette.primaryAccent,
                         unfocusedBorderColor = palette.divider,
-                        focusedLabelColor = palette.primaryText,
+                        focusedLabelColor = palette.primaryAccent,
                         unfocusedLabelColor = palette.secondaryText,
                         focusedTextColor = palette.primaryText,
                         unfocusedTextColor = palette.primaryText,
-                        cursorColor = palette.primaryText,
+                        cursorColor = palette.primaryAccent,
                     ),
                 )
             }
@@ -331,8 +434,8 @@ fun VaultNameDialog(
                 enabled = name.trim().isNotEmpty(),
                 modifier = Modifier.testTag("confirm_vault_name_button"),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = palette.primaryText,
-                    contentColor = palette.background,
+                    containerColor = palette.primaryAccent,
+                    contentColor = palette.onAccent,
                     disabledContainerColor = palette.divider,
                     disabledContentColor = palette.disabled,
                 ),
@@ -369,16 +472,18 @@ fun MonochromePrimaryButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     icon: ImageVector? = null,
+    containerColor: Color? = null,
 ) {
     val palette = LocalMonochromePalette.current
+    val resolvedContainer = containerColor ?: palette.primaryAccent
     Button(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier.height(50.dp),
         shape = MaterialTheme.shapes.small,
         colors = ButtonDefaults.buttonColors(
-            containerColor = palette.primaryText,
-            contentColor = palette.background,
+            containerColor = resolvedContainer,
+            contentColor = palette.onAccent,
             disabledContainerColor = palette.divider,
             disabledContentColor = palette.disabled,
         ),
@@ -398,16 +503,18 @@ fun MonochromeOutlinedButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     icon: ImageVector? = null,
+    accentColor: Color? = null,
 ) {
     val palette = LocalMonochromePalette.current
+    val tint = accentColor ?: palette.primaryAccent
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier.height(50.dp),
         shape = MaterialTheme.shapes.small,
-        border = BorderStroke(1.dp, if (enabled) palette.primaryText else palette.divider),
+        border = BorderStroke(1.25.dp, if (enabled) tint.copy(alpha = 0.7f) else palette.divider),
         colors = ButtonDefaults.outlinedButtonColors(
-            contentColor = palette.primaryText,
+            contentColor = if (enabled) tint else palette.disabled,
             disabledContentColor = palette.disabled,
         ),
     ) {

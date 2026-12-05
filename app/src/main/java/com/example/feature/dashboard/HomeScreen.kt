@@ -27,7 +27,6 @@ import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -50,6 +49,7 @@ import com.example.core.time.TimerCalculator
 import com.example.feature.LockerMainUiState
 import com.example.ui.components.AppBrandLogo
 import com.example.ui.components.AppPackageIcon
+import com.example.ui.components.ChipTone
 import com.example.ui.components.MonochromeCard
 import com.example.ui.components.MonochromeDivider
 import com.example.ui.components.MonochromeOutlinedButton
@@ -76,29 +76,44 @@ fun HomeScreen(
 
     val capability = state.capabilityReport
     val statusLabel: String
+    val statusTone: ChipTone
     val statusIcon = when {
         state.needsAttentionSession != null -> {
             statusLabel = strings.statusRecoveryNeeded
+            statusTone = ChipTone.DANGER
             Icons.Outlined.WarningAmber
         }
         state.primaryActiveSession != null -> {
             statusLabel = strings.statusActiveSession
+            statusTone = ChipTone.PRIMARY
             Icons.Outlined.Lock
         }
-        capability != null && !capability.accessibilityServiceEnabled -> {
+        capability != null && !capability.isReadyForAppBlocking -> {
             statusLabel = strings.statusPermissionNeeded
+            statusTone = ChipTone.WARNING
             Icons.Outlined.AccessibilityNew
         }
         else -> {
             statusLabel = strings.statusReady
+            statusTone = ChipTone.SUCCESS
             Icons.Outlined.CheckCircle
         }
     }
 
-    val visibleShelfApps = remember(state.installedApps, state.lockedPackageNamesInAppVault) {
-        state.installedApps.filter { it.packageName !in state.lockedPackageNamesInAppVault }
+    val isFocusRunning = state.isFocusSessionRunning
+    val allowedSet = state.allowedPackageNamesInActiveSession
+    val visibleShelfApps = remember(state.installedApps, isFocusRunning, allowedSet) {
+        if (isFocusRunning) {
+            state.installedApps.filter { it.packageName in allowedSet }
+        } else {
+            state.installedApps
+        }
     }
-    val hiddenCountInShelf = state.installedApps.size - visibleShelfApps.size
+    val lockedCountInShelf = if (isFocusRunning) {
+        (state.installedApps.size - visibleShelfApps.size).coerceAtLeast(0)
+    } else {
+        0
+    }
 
     Box(
         modifier = Modifier
@@ -129,26 +144,28 @@ fun HomeScreen(
                                 color = palette.primaryText,
                             )
                             Text(
-                                text = "V2.0 • ${state.preferences.launcherMode.shortLabel}",
+                                text = "V3.0 • ${state.preferences.launcherMode.shortLabel}",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = palette.secondaryText,
+                                color = palette.primaryAccent,
                             )
                         }
                     }
                     StatusChip(
                         label = statusLabel,
                         icon = statusIcon,
-                        inverted = state.primaryActiveSession != null || state.needsAttentionSession != null,
+                        inverted = true,
+                        tone = statusTone,
                     )
                 }
             }
 
-            // Settings Guard / Permission Integrity Warnings
+            // Integrity / Permission Gate Warnings
             if (state.integrityWarnings.isNotEmpty()) {
                 item {
                     val topWarning = state.integrityWarnings.first()
                     MonochromeCard(
                         elevated = true,
+                        accentColor = palette.warningAccent,
                         onClick = onOpenPermissionCenter,
                         modifier = Modifier.testTag("home_settings_guard_card"),
                     ) {
@@ -156,7 +173,7 @@ fun HomeScreen(
                             Icon(
                                 imageVector = Icons.Outlined.WarningAmber,
                                 contentDescription = null,
-                                tint = palette.primaryText,
+                                tint = palette.warningAccent,
                             )
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(
@@ -175,7 +192,7 @@ fun HomeScreen(
                         Text(
                             text = "${strings.permissionCenter} →",
                             style = MaterialTheme.typography.labelMedium,
-                            color = palette.primaryText,
+                            color = palette.warningAccent,
                         )
                     }
                 }
@@ -187,7 +204,10 @@ fun HomeScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    MonochromeCard(modifier = Modifier.weight(1f)) {
+                    MonochromeCard(
+                        modifier = Modifier.weight(1f),
+                        accentColor = palette.primaryAccent,
+                    ) {
                         Text(
                             text = strings.vaultsMetricLabel,
                             style = MaterialTheme.typography.labelSmall,
@@ -197,10 +217,13 @@ fun HomeScreen(
                         Text(
                             text = "${state.vaults.size}",
                             style = MaterialTheme.typography.displaySmall.copy(fontFamily = JetBrainsMonoFontFamily),
-                            color = palette.primaryText,
+                            color = palette.primaryAccent,
                         )
                     }
-                    MonochromeCard(modifier = Modifier.weight(1f)) {
+                    MonochromeCard(
+                        modifier = Modifier.weight(1f),
+                        accentColor = palette.successAccent,
+                    ) {
                         Text(
                             text = strings.protectedMetricLabel,
                             style = MaterialTheme.typography.labelSmall,
@@ -210,7 +233,7 @@ fun HomeScreen(
                         Text(
                             text = "${state.protectedAppCount}",
                             style = MaterialTheme.typography.displaySmall.copy(fontFamily = JetBrainsMonoFontFamily),
-                            color = palette.primaryText,
+                            color = palette.successAccent,
                         )
                     }
                 }
@@ -219,12 +242,15 @@ fun HomeScreen(
             // Recovery attention card
             state.needsAttentionSession?.let { brokenSession ->
                 item {
-                    MonochromeCard(elevated = true) {
+                    MonochromeCard(
+                        elevated = true,
+                        accentColor = palette.dangerAccent,
+                    ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = Icons.Outlined.WarningAmber,
                                 contentDescription = null,
-                                tint = palette.primaryText,
+                                tint = palette.dangerAccent,
                             )
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(
@@ -261,6 +287,7 @@ fun HomeScreen(
                 item {
                     MonochromeCard(
                         elevated = true,
+                        accentColor = palette.primaryAccent,
                         onClick = { onOpenActiveSession(active.id) },
                         modifier = Modifier.testTag("home_active_session_card"),
                     ) {
@@ -277,20 +304,22 @@ fun HomeScreen(
                             StatusChip(
                                 label = if (isScheduledFuture) "Scheduled" else active.enforcementMode.shortLabel,
                                 icon = Icons.Outlined.Lock,
+                                inverted = true,
+                                tone = ChipTone.PRIMARY,
                             )
                         }
                         Spacer(modifier = Modifier.height(12.dp))
                         Text(
                             text = TimerCalculator.formatCountdown(remaining),
                             style = MaterialTheme.typography.displayLarge,
-                            color = palette.primaryText,
+                            color = palette.primaryAccent,
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = if (isScheduledFuture) {
-                                "Starts ${TimerCalculator.formatDateTime(targetTime)} • ${active.appCount} app(s)"
+                                "Starts ${TimerCalculator.formatDateTime(targetTime)} • ${active.appCount} allowed app(s)"
                             } else {
-                                "Ends ${TimerCalculator.formatDateTime(active.deadlineEpochMillis)} • ${active.appCount} app(s)"
+                                "Ends ${TimerCalculator.formatDateTime(active.deadlineEpochMillis)} • ${active.appCount} allowed app(s)"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = palette.secondaryText,
@@ -326,7 +355,9 @@ fun HomeScreen(
 
             // Permission status summary row
             item {
+                val ready = capability?.isReadyForAppBlocking == true
                 MonochromeCard(
+                    accentColor = if (ready) palette.successAccent else palette.warningAccent,
                     onClick = onOpenPermissionCenter,
                     modifier = Modifier.testTag("home_permission_status_card"),
                 ) {
@@ -339,7 +370,7 @@ fun HomeScreen(
                             Icon(
                                 imageVector = Icons.Outlined.Shield,
                                 contentDescription = null,
-                                tint = palette.primaryText,
+                                tint = if (ready) palette.successAccent else palette.warningAccent,
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Column {
@@ -349,15 +380,17 @@ fun HomeScreen(
                                     color = palette.primaryText,
                                 )
                                 Text(
-                                    text = "App Guard: ${if (capability?.accessibilityServiceEnabled == true) "ON" else "OFF"} • Notifications: ${if (capability?.notificationsGranted == true) "ON" else "OFF"}",
+                                    text = "Guard: ${if (capability?.accessibilityServiceEnabled == true) "ON" else "OFF"} • Admin: ${if (capability?.deviceAdminEnabled == true) "ON" else "OFF"} • Battery: ${if (capability?.backgroundUnrestricted == true) "OK" else "FIX"}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = palette.secondaryText,
                                 )
                             }
                         }
                         StatusChip(
-                            label = if (capability?.accessibilityServiceEnabled == true) "Active" else "Setup",
+                            label = if (ready) "All Ready" else "Setup",
                             icon = Icons.Outlined.AccessibilityNew,
+                            inverted = ready,
+                            tone = if (ready) ChipTone.SUCCESS else ChipTone.WARNING,
                         )
                     }
                 }
@@ -369,7 +402,7 @@ fun HomeScreen(
                 item {
                     MonochromeCard {
                         Text(
-                            text = "RECENT SESSION",
+                            text = "RECENT FOCUS SESSION",
                             style = MaterialTheme.typography.labelSmall,
                             color = palette.secondaryText,
                         )
@@ -385,9 +418,9 @@ fun HomeScreen(
                                 color = palette.primaryText,
                             )
                             Text(
-                                text = "${lastCompleted.appCount} app(s) restored",
+                                text = "${lastCompleted.appCount} allowed app(s)",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = palette.secondaryText,
+                                color = palette.successAccent,
                             )
                         }
                         Spacer(modifier = Modifier.height(4.dp))
@@ -400,7 +433,7 @@ fun HomeScreen(
                 }
             }
 
-            // App Shelf
+            // App Shelf (shows ONLY allowed apps when focus timer is active)
             item {
                 Spacer(modifier = Modifier.height(4.dp))
                 Row(
@@ -410,13 +443,13 @@ fun HomeScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "App Shelf",
+                            text = if (isFocusRunning) "Allowed Apps Now" else "App Shelf",
                             style = MaterialTheme.typography.titleLarge,
                             color = palette.primaryText,
                         )
                         Text(
-                            text = if (hiddenCountInShelf > 0) {
-                                "$hiddenCountInShelf active vault app(s) hidden from this shelf."
+                            text = if (isFocusRunning) {
+                                "Allowlist active — $lockedCountInShelf unselected app(s) locked until deadline."
                             } else {
                                 "Launchable apps installed on this device."
                             },
@@ -424,10 +457,12 @@ fun HomeScreen(
                             color = palette.secondaryText,
                         )
                     }
-                    if (hiddenCountInShelf > 0) {
+                    if (isFocusRunning) {
                         StatusChip(
-                            label = "$hiddenCountInShelf hidden",
-                            icon = Icons.Outlined.VisibilityOff,
+                            label = "${visibleShelfApps.size} open",
+                            icon = Icons.Outlined.CheckCircle,
+                            inverted = true,
+                            tone = ChipTone.SUCCESS,
                         )
                     }
                 }
@@ -443,7 +478,10 @@ fun HomeScreen(
                         .testTag("shelf_app_${app.packageName}"),
                     shape = MaterialTheme.shapes.small,
                     color = palette.surface,
-                    border = BorderStroke(1.dp, palette.divider),
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (isFocusRunning) palette.successAccent.copy(alpha = 0.45f) else palette.divider,
+                    ),
                 ) {
                     Row(
                         modifier = Modifier
@@ -467,7 +505,7 @@ fun HomeScreen(
                             )
                             if (app.assignedVaultNames.isNotEmpty()) {
                                 Text(
-                                    text = "Vaults: ${app.assignedVaultNames.joinToString()}",
+                                    text = "Allowed in: ${app.assignedVaultNames.joinToString()}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = palette.secondaryText,
                                     maxLines = 1,
@@ -478,7 +516,7 @@ fun HomeScreen(
                         Icon(
                             imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
                             contentDescription = "Open ${app.label}",
-                            tint = palette.secondaryText,
+                            tint = if (isFocusRunning) palette.successAccent else palette.secondaryText,
                             modifier = Modifier.size(18.dp),
                         )
                     }

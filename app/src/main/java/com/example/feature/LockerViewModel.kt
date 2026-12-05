@@ -59,14 +59,31 @@ data class LockerMainUiState(
     val primaryActiveSession: LockSession?
         get() = activeSessions.firstOrNull { it.status == SessionStatus.ACTIVE_LOCK }
 
-    val lockedPackageNamesInAppVault: Set<String>
-        get() = activeSessions
-            .filter {
-                it.status == SessionStatus.ACTIVE_LOCK &&
-                    (it.scheduledStartEpochMillis == null || nowEpochMillis >= it.scheduledStartEpochMillis)
-            }
+    val runningActiveSessions: List<LockSession>
+        get() = activeSessions.filter {
+            it.status == SessionStatus.ACTIVE_LOCK &&
+                (it.scheduledStartEpochMillis == null || nowEpochMillis >= it.scheduledStartEpochMillis) &&
+                nowEpochMillis < it.deadlineEpochMillis
+        }
+
+    val isFocusSessionRunning: Boolean
+        get() = runningActiveSessions.isNotEmpty()
+
+    /**
+     * V3 Allowlist: packages explicitly permitted to run during active focus sessions.
+     */
+    val allowedPackageNamesInActiveSession: Set<String>
+        get() = runningActiveSessions
             .flatMap { session -> session.appResults.map { it.packageName } }
             .toSet()
+
+    val shouldShowDailyDonateDialog: Boolean
+        get() = preferences.onboardingCompleted &&
+            (nowEpochMillis - preferences.lastDonatePromptEpochMillis) >= ONE_DAY_MILLIS
+
+    companion object {
+        const val ONE_DAY_MILLIS = 24L * 60L * 60L * 1000L
+    }
 }
 
 class LockerViewModel(
@@ -199,10 +216,23 @@ class LockerViewModel(
         _bannerMessage.value = message
     }
 
+    fun markDonatePromptShown() {
+        viewModelScope.launch {
+            container.preferencesRepository.setLastDonatePromptEpochMillis(container.clock.nowMillis())
+        }
+    }
+
     fun completeOnboarding(mode: EnforcementMode, language: AppLanguage) {
         viewModelScope.launch {
             container.preferencesRepository.setLanguage(language)
             container.preferencesRepository.setPreferredEnforcementMode(mode)
+            container.preferencesRepository.setLauncherMode(
+                if (mode == EnforcementMode.LAUNCHER_AND_ACCESSIBILITY) {
+                    LauncherMode.INVISIBLE_LAUNCHER
+                } else {
+                    LauncherMode.EXISTING_LAUNCHER
+                },
+            )
             container.preferencesRepository.setOnboardingCompleted(
                 completed = true,
                 acknowledgedLimitations = true,
@@ -243,28 +273,14 @@ class LockerViewModel(
         }
     }
 
-    fun setBlockSettingsDuringSession(enabled: Boolean) {
-        val hasRunningStrictSession = uiState.value.activeSessions.any {
-            it.status == SessionStatus.ACTIVE_LOCK &&
-                container.clock.nowMillis() < it.deadlineEpochMillis
-        }
-        if (!enabled && hasRunningStrictSession) {
-            _bannerMessage.value = "Settings Lock cannot be disabled while an active timer is running."
-            return
-        }
-        viewModelScope.launch {
-            container.preferencesRepository.setBlockSettingsDuringSession(enabled)
-        }
-    }
-
     fun createVault(name: String, onCreated: (String) -> Unit = {}) {
         viewModelScope.launch {
             val result = container.vaultRepository.createVault(name)
             result.onSuccess { vault ->
-                _bannerMessage.value = "Vault \"${vault.name}\" created."
+                _bannerMessage.value = "Focus profile \"${vault.name}\" created."
                 onCreated(vault.id)
             }.onFailure { err ->
-                _bannerMessage.value = err.message ?: "Could not create vault."
+                _bannerMessage.value = err.message ?: "Could not create focus profile."
             }
         }
     }
@@ -273,9 +289,9 @@ class LockerViewModel(
         viewModelScope.launch {
             val result = container.vaultRepository.renameVault(vaultId, newName)
             result.onSuccess {
-                _bannerMessage.value = "Vault renamed."
+                _bannerMessage.value = "Focus profile renamed."
             }.onFailure { err ->
-                _bannerMessage.value = err.message ?: "Could not rename vault."
+                _bannerMessage.value = err.message ?: "Could not rename focus profile."
             }
         }
     }
@@ -285,9 +301,9 @@ class LockerViewModel(
             val result = container.vaultRepository.deleteVault(vaultId)
             result.onSuccess {
                 loadInstalledApps()
-                _bannerMessage.value = "Vault deleted."
+                _bannerMessage.value = "Focus profile deleted."
             }.onFailure { err ->
-                _bannerMessage.value = err.message ?: "Could not delete vault."
+                _bannerMessage.value = err.message ?: "Could not delete focus profile."
             }
         }
     }
@@ -301,10 +317,10 @@ class LockerViewModel(
             val result = container.vaultRepository.setVaultApps(vaultId, selectedPackages)
             result.onSuccess {
                 loadInstalledApps()
-                _bannerMessage.value = "Vault apps updated (${selectedPackages.size} selected)."
+                _bannerMessage.value = "Allowlist updated (${selectedPackages.size} app(s) allowed)."
                 onSaved()
             }.onFailure { err ->
-                _bannerMessage.value = err.message ?: "Could not update vault apps."
+                _bannerMessage.value = err.message ?: "Could not update allowed apps."
             }
         }
     }
@@ -315,7 +331,7 @@ class LockerViewModel(
             result.onSuccess {
                 loadInstalledApps()
             }.onFailure { err ->
-                _bannerMessage.value = err.message ?: "Cannot remove app while locked."
+                _bannerMessage.value = err.message ?: "Cannot remove app while session is locked."
             }
         }
     }
@@ -337,7 +353,7 @@ class LockerViewModel(
             result.onSuccess { session ->
                 onStarted(session.id)
             }.onFailure { err ->
-                _bannerMessage.value = err.message ?: "Failed to start lock session."
+                _bannerMessage.value = err.message ?: "Failed to start focus session."
             }
         }
     }
@@ -347,7 +363,7 @@ class LockerViewModel(
             val result = container.sessionCoordinator.retryRestorationNow(sessionId)
             result.onSuccess { updated ->
                 _bannerMessage.value = if (updated.status == SessionStatus.COMPLETED) {
-                    "Restoration verified for all apps."
+                    "Session ended and all apps are unlocked."
                 } else {
                     updated.errorSummary ?: "Restoration still incomplete."
                 }
@@ -357,22 +373,15 @@ class LockerViewModel(
         }
     }
 
-    fun safeEndSession(sessionId: String, onEnded: () -> Unit = {}) {
-        viewModelScope.launch {
-            val result = container.sessionCoordinator.safeEndSession(sessionId)
-            result.onSuccess {
-                _bannerMessage.value = "Expired session restored cleanly."
-                onEnded()
-            }.onFailure { err ->
-                _bannerMessage.value = err.message ?: "Active timer cannot be stopped early."
-            }
-        }
-    }
-
     fun launchAllowedApp(packageName: String) {
-        if (packageName in uiState.value.lockedPackageNamesInAppVault) {
-            _bannerMessage.value = "This app is blocked in an active focus session."
-            return
+        val snapshot = uiState.value
+        if (snapshot.isFocusSessionRunning) {
+            val isEssential = container.installedAppRepository.isDefaultEssentialPackage(packageName)
+            val isAllowlisted = packageName in snapshot.allowedPackageNamesInActiveSession
+            if (!isEssential && !isAllowlisted) {
+                _bannerMessage.value = "Only allowed apps in your active session can be opened."
+                return
+            }
         }
         val launched = container.installedAppRepository.launchApp(packageName)
         if (!launched) {
@@ -384,26 +393,27 @@ class LockerViewModel(
         val state = uiState.value
         val cap = state.capabilityReport ?: container.capabilityChecker.inspectCapabilities()
         return buildString {
-            appendLine("=== Invisible Locker V2 Local Diagnostic Report ===")
+            appendLine("=== Invisible Locker V3.0 Local Diagnostic Report ===")
             appendLine("Generated: ${TimerCalculator.formatDateTime(container.clock.nowMillis())}")
-            appendLine("App Version: 2.0")
+            appendLine("App Version: 3.0")
             appendLine("Android SDK: ${Build.VERSION.SDK_INT} (${Build.VERSION.RELEASE})")
             appendLine("Language: ${state.preferences.language.displayName}")
             appendLine("Launcher Mode: ${state.preferences.launcherMode.shortLabel}")
-            appendLine("Settings & Uninstaller Lock Enabled: ${state.preferences.blockSettingsDuringSession}")
+            appendLine("Settings & Uninstaller Lock: Always Active During Timers")
             appendLine("Accessibility Service Enabled: ${cap.accessibilityServiceEnabled}")
             appendLine("Device Admin Uninstall Guard Active: ${cap.deviceAdminEnabled}")
             appendLine("Notifications Granted: ${cap.notificationsGranted}")
             appendLine("Exact Alarm Permission: ${cap.exactAlarmAccessAvailable}")
             appendLine("Battery Optimization Ignored: ${cap.batteryOptimizationIgnored}")
+            appendLine("Background Activity Unrestricted: ${cap.backgroundUnrestricted}")
             appendLine("Custom Launcher Default: ${cap.customLauncherDefault}")
-            appendLine("Total Vaults: ${state.vaults.size}")
+            appendLine("Total Profiles: ${state.vaults.size}")
             appendLine("Active/Pending Sessions: ${state.activeSessions.size}")
             appendLine("Historical Sessions: ${state.sessions.size}")
             if (state.activeSessions.isNotEmpty()) {
                 appendLine("--- Active / Pending Sessions ---")
                 state.activeSessions.forEach { s ->
-                    appendLine("- ${s.vaultNameSnapshot}: status=${s.status}, mode=${s.enforcementMode}, apps=${s.appCount}, deadline=${TimerCalculator.formatShortDateTime(s.deadlineEpochMillis)}, note=${s.errorSummary ?: "none"}")
+                    appendLine("- ${s.vaultNameSnapshot}: status=${s.status}, mode=${s.enforcementMode}, allowedApps=${s.appCount}, deadline=${TimerCalculator.formatShortDateTime(s.deadlineEpochMillis)}, note=${s.errorSummary ?: "none"}")
                 }
             }
         }
@@ -424,14 +434,14 @@ class LockerViewModel(
                     titleEn = if (hasActive) "Active Session Guard Disabled" else "Accessibility Service Off",
                     titleBn = if (hasActive) "সক্রিয় সেশন গার্ড বন্ধ রয়েছে" else "অ্যাক্সেসিবিলিটি সার্ভিস বন্ধ",
                     detailEn = if (hasActive) {
-                        "Accessibility Service is off while a focus session is active. Re-enable it to resume app and Settings blocking."
+                        "Accessibility Service is off while a focus session is active. Re-enable it to resume Allowlist & Settings locking."
                     } else {
-                        "Enable Invisible Locker App Guard in Accessibility Settings so selected apps and Settings can be protected."
+                        "Enable Invisible Locker App Guard in Accessibility Settings before starting a focus session."
                     },
                     detailBn = if (hasActive) {
-                        "সক্রিয় সেশন চলাকালীন অ্যাক্সেসিবিলিটি সার্ভিস বন্ধ আছে। পুনরায় চালু না করা পর্যন্ত ব্লকিং কাজ করবে না।"
+                        "সক্রিয় সেশন চলাকালীন অ্যাক্সেসিবিলিটি সার্ভিস বন্ধ আছে। পুনরায় চালু না করা পর্যন্ত অ্যালাউলিস্ট ও সেটিংস লক কাজ করবে না।"
                     } else {
-                        "নির্বাচিত অ্যাপ ও সেটিংস সুরক্ষা চালু করতে অ্যাক্সেসিবিলিটি সেটিংস থেকে ইনভিজিবল লকার অ্যাপ গার্ড চালু করুন।"
+                        "ফোকাস সেশন শুরু করার আগে অ্যাক্সেসিবিলিটি সেটিংস থেকে ইনভিজিবল লকার অ্যাপ গার্ড চালু করুন।"
                     },
                 ),
             )
@@ -443,20 +453,20 @@ class LockerViewModel(
                     code = "DEVICE_ADMIN_INACTIVE",
                     titleEn = "Uninstall Protection Off (Device Admin)",
                     titleBn = "আনইনস্টল সুরক্ষা বন্ধ (ডিভাইস অ্যাডমিন)",
-                    detailEn = "Enable Device Admin Uninstall Guard in Permission Center so Invisible Locker cannot be deleted easily.",
-                    detailBn = "অ্যাপ সহজে ডিলিট হওয়া আটকাতে পারমিশন সেন্টার থেকে ডিভাইস অ্যাডমিন চালু করুন।",
+                    detailEn = "Required before starting a timer so Invisible Locker cannot be uninstalled easily.",
+                    detailBn = "টাইমার শুরু করার আগে ডিভাইস অ্যাডমিন চালু করা আবশ্যক, যাতে অ্যাপ সহজে ডিলিট করা না যায়।",
                 ),
             )
         }
 
-        if (hasActive && !capabilities.notificationsGranted) {
+        if (!capabilities.notificationsGranted) {
             list.add(
                 IntegrityWarning(
                     code = "NOTIFICATIONS_OFF",
                     titleEn = "Notifications Disabled",
                     titleBn = "নোটিফিকেশন বন্ধ রয়েছে",
-                    detailEn = "Completion and protection alerts cannot be posted while notifications are off.",
-                    detailBn = "নোটিফিকেশন বন্ধ থাকায় সেশন শেষ বা সতর্কবার্তা দেখানো যাবে না।",
+                    detailEn = "Required for active Keep-Alive timer supervision and session alerts.",
+                    detailBn = "সক্রিয় টাইমার কিপ-অ্যালাইভ ও সেশন অ্যালার্টের জন্য নোটিফিকেশন অনুমতি প্রয়োজন।",
                 ),
             )
         }
@@ -465,10 +475,10 @@ class LockerViewModel(
             list.add(
                 IntegrityWarning(
                     code = "LAUNCHER_NOT_DEFAULT",
-                    titleEn = "Invisible Locker Launcher Not Default",
-                    titleBn = "ইনভিজিবল লকার লঞ্চার ডিফল্ট নয়",
-                    detailEn = "Mode B is selected, but another Home launcher is active. Set Invisible Locker Home as default or switch to Mode A.",
-                    detailBn = "মোড B নির্বাচিত, কিন্তু অন্য হোম লঞ্চার চালু আছে। ডিফল্ট হোম হিসেবে সেট করুন বা মোড A ব্যবহার করুন।",
+                    titleEn = "Focus Home Launcher Not Default",
+                    titleBn = "ফোকাস হোম লঞ্চার ডিফল্ট নয়",
+                    detailEn = "Mode B is selected. Set Invisible Locker Home as Default Launcher before starting a Mode B session.",
+                    detailBn = "মোড B নির্বাচিত। সেশন শুরু করার আগে Invisible Locker Home-কে ডিফল্ট লঞ্চার সেট করুন।",
                 ),
             )
         }

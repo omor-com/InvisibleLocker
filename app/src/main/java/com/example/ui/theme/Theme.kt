@@ -13,7 +13,6 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -29,6 +28,13 @@ data class MonochromePalette(
     val secondaryText: Color,
     val divider: Color,
     val disabled: Color,
+    val primaryAccent: Color = IndigoPrimaryDark,
+    val secondaryAccent: Color = CyanAccentDark,
+    val successAccent: Color = EmeraldSuccessDark,
+    val warningAccent: Color = AmberWarningDark,
+    val dangerAccent: Color = RoseDangerDark,
+    val supportAccent: Color = VioletSupportDark,
+    val onAccent: Color = Color.White,
 )
 
 val LocalMonochromePalette = staticCompositionLocalOf {
@@ -41,20 +47,27 @@ val LocalMonochromePalette = staticCompositionLocalOf {
         secondaryText = DarkSecondaryText,
         divider = DarkDivider,
         disabled = DarkDisabled,
+        primaryAccent = IndigoPrimaryDark,
+        secondaryAccent = CyanAccentDark,
+        successAccent = EmeraldSuccessDark,
+        warningAccent = AmberWarningDark,
+        dangerAccent = RoseDangerDark,
+        supportAccent = VioletSupportDark,
+        onAccent = Color.White,
     )
 }
 
 private val DarkColorScheme = darkColorScheme(
-    primary = DarkPrimaryText,
-    onPrimary = DarkBackground,
+    primary = IndigoPrimaryDark,
+    onPrimary = Color.White,
     primaryContainer = DarkElevatedSurface,
     onPrimaryContainer = DarkPrimaryText,
-    secondary = DarkSecondaryText,
-    onSecondary = DarkBackground,
+    secondary = CyanAccentDark,
+    onSecondary = Color(0xFF042F2E),
     secondaryContainer = DarkSurface,
     onSecondaryContainer = DarkPrimaryText,
-    tertiary = DarkSecondaryText,
-    onTertiary = DarkBackground,
+    tertiary = VioletSupportDark,
+    onTertiary = Color.White,
     background = DarkBackground,
     onBackground = DarkPrimaryText,
     surface = DarkSurface,
@@ -68,23 +81,23 @@ private val DarkColorScheme = darkColorScheme(
     surfaceContainerHighest = DarkElevatedSurface,
     outline = DarkDivider,
     outlineVariant = DarkDivider,
-    error = DarkPrimaryText,
-    onError = DarkBackground,
-    errorContainer = DarkElevatedSurface,
-    onErrorContainer = DarkPrimaryText,
+    error = RoseDangerDark,
+    onError = Color.White,
+    errorContainer = Color(0xFF4C0519),
+    onErrorContainer = Color(0xFFFFE4E6),
 )
 
 private val LightColorScheme = lightColorScheme(
-    primary = LightPrimaryText,
-    onPrimary = LightBackground,
+    primary = IndigoPrimary,
+    onPrimary = Color.White,
     primaryContainer = LightElevatedSurface,
     onPrimaryContainer = LightPrimaryText,
-    secondary = LightSecondaryText,
-    onSecondary = LightBackground,
+    secondary = CyanAccent,
+    onSecondary = Color.White,
     secondaryContainer = LightSurface,
     onSecondaryContainer = LightPrimaryText,
-    tertiary = LightSecondaryText,
-    onTertiary = LightBackground,
+    tertiary = VioletSupport,
+    onTertiary = Color.White,
     background = LightBackground,
     onBackground = LightPrimaryText,
     surface = LightSurface,
@@ -98,18 +111,18 @@ private val LightColorScheme = lightColorScheme(
     surfaceContainerHighest = LightElevatedSurface,
     outline = LightDivider,
     outlineVariant = LightDivider,
-    error = LightPrimaryText,
-    onError = LightBackground,
-    errorContainer = LightElevatedSurface,
-    onErrorContainer = LightPrimaryText,
+    error = RoseDanger,
+    onError = Color.White,
+    errorContainer = Color(0xFFFFE4E6),
+    onErrorContainer = Color(0xFF881337),
 )
 
-private val MonochromeShapes = Shapes(
-    extraSmall = RoundedCornerShape(4.dp),
-    small = RoundedCornerShape(8.dp),
-    medium = RoundedCornerShape(12.dp),
-    large = RoundedCornerShape(16.dp),
-    extraLarge = RoundedCornerShape(20.dp),
+private val LockerShapes = Shapes(
+    extraSmall = RoundedCornerShape(6.dp),
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(20.dp),
+    extraLarge = RoundedCornerShape(26.dp),
 )
 
 @Composable
@@ -135,6 +148,13 @@ fun InvisibleLockerTheme(
             secondaryText = DarkSecondaryText,
             divider = DarkDivider,
             disabled = DarkDisabled,
+            primaryAccent = IndigoPrimaryDark,
+            secondaryAccent = CyanAccentDark,
+            successAccent = EmeraldSuccessDark,
+            warningAccent = AmberWarningDark,
+            dangerAccent = RoseDangerDark,
+            supportAccent = VioletSupportDark,
+            onAccent = Color.White,
         )
     } else {
         MonochromePalette(
@@ -146,6 +166,13 @@ fun InvisibleLockerTheme(
             secondaryText = LightSecondaryText,
             divider = LightDivider,
             disabled = LightDisabled,
+            primaryAccent = IndigoPrimary,
+            secondaryAccent = CyanAccent,
+            successAccent = EmeraldSuccess,
+            warningAccent = AmberWarning,
+            dangerAccent = RoseDanger,
+            supportAccent = VioletSupport,
+            onAccent = Color.White,
         )
     }
 
@@ -166,7 +193,7 @@ fun InvisibleLockerTheme(
         MaterialTheme(
             colorScheme = colorScheme,
             typography = AppTypography,
-            shapes = MonochromeShapes,
+            shapes = LockerShapes,
             content = content,
         )
     }

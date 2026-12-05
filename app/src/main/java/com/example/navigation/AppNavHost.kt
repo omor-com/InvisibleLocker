@@ -1,5 +1,7 @@
 package com.example.navigation
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -16,10 +18,14 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -32,13 +38,18 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -59,9 +70,13 @@ import com.example.feature.history.HistoryScreen
 import com.example.feature.locked.ActiveLockedScreen
 import com.example.feature.onboarding.OnboardingScreen
 import com.example.feature.settings.BackgroundReliabilityScreen
+import com.example.feature.settings.DeveloperAndSupportScreen
+import com.example.feature.settings.ExternalLinks
 import com.example.feature.settings.LauncherIntegrationScreen
 import com.example.feature.settings.PermissionCenterScreen
+import com.example.feature.settings.PrivacyPolicyScreen
 import com.example.feature.settings.SettingsScreen
+import com.example.feature.settings.TermsAndConditionsScreen
 import com.example.feature.settings.UninstallProtectionScreen
 import com.example.feature.timer.TimerSetupScreen
 import com.example.feature.vaults.VaultDetailScreen
@@ -83,17 +98,20 @@ fun InvisibleLockerAppRoot(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val bannerMessage by viewModel.bannerMessage.collectAsStateWithLifecycle()
     val palette = LocalMonochromePalette.current
+    val context = LocalContext.current
     val navController = rememberNavController()
     val snackbarHostState = remember { SnackbarHostState() }
     val appStrings = remember(state.preferences.language) {
         stringsFor(state.preferences.language)
     }
+    var donateDialogDismissedInSession by rememberSaveable { mutableStateOf(false) }
 
     val capabilities = state.capabilityReport ?: CapabilityReport(
         accessibilityServiceEnabled = false,
         notificationsGranted = false,
         exactAlarmAccessAvailable = false,
         batteryOptimizationIgnored = false,
+        backgroundUnrestricted = false,
         customLauncherDefault = false,
         packageVisibilityConfigured = true,
         bootRecoveryAvailable = true,
@@ -135,6 +153,57 @@ fun InvisibleLockerAppRoot(
                 },
             )
             return@CompositionLocalProvider
+        }
+
+        // Daily Non-Intrusive Support / Donate Dialog (once per 24h, skippable)
+        if (state.shouldShowDailyDonateDialog && !donateDialogDismissedInSession) {
+            AlertDialog(
+                onDismissRequest = {
+                    donateDialogDismissedInSession = true
+                    viewModel.markDonatePromptShown()
+                },
+                containerColor = palette.surface,
+                titleContentColor = palette.primaryText,
+                textContentColor = palette.secondaryText,
+                icon = {
+                    Icon(
+                        imageVector = Icons.Outlined.Favorite,
+                        contentDescription = null,
+                        tint = palette.supportAccent,
+                    )
+                },
+                title = { Text(appStrings.donatePopupTitle) },
+                text = { Text(appStrings.donatePopupBody) },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            donateDialogDismissedInSession = true
+                            viewModel.markDonatePromptShown()
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ExternalLinks.DONATE_URL)))
+                            }
+                        },
+                        modifier = Modifier.testTag("daily_donate_now_button"),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = palette.supportAccent,
+                            contentColor = palette.onAccent,
+                        ),
+                    ) {
+                        Text(appStrings.donateNowButton)
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = {
+                            donateDialogDismissedInSession = true
+                            viewModel.markDonatePromptShown()
+                        },
+                        modifier = Modifier.testTag("daily_donate_skip_button"),
+                    ) {
+                        Text(appStrings.skipButton, color = palette.secondaryText)
+                    }
+                },
+            )
         }
 
         val backStackEntry by navController.currentBackStackEntryAsState()
@@ -188,9 +257,9 @@ fun InvisibleLockerAppRoot(
                                     label = { Text(tab.label, style = MaterialTheme.typography.labelSmall) },
                                     modifier = Modifier.testTag(tab.testTag),
                                     colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = palette.background,
-                                        selectedTextColor = palette.primaryText,
-                                        indicatorColor = palette.primaryText,
+                                        selectedIconColor = palette.onAccent,
+                                        selectedTextColor = palette.primaryAccent,
+                                        indicatorColor = palette.primaryAccent,
                                         unselectedIconColor = palette.secondaryText,
                                         unselectedTextColor = palette.secondaryText,
                                     ),
@@ -239,9 +308,9 @@ fun InvisibleLockerAppRoot(
                                     label = { Text(tab.label) },
                                     modifier = Modifier.testTag(tab.testTag),
                                     colors = NavigationRailItemDefaults.colors(
-                                        selectedIconColor = palette.background,
-                                        selectedTextColor = palette.primaryText,
-                                        indicatorColor = palette.primaryText,
+                                        selectedIconColor = palette.onAccent,
+                                        selectedTextColor = palette.primaryAccent,
+                                        indicatorColor = palette.primaryAccent,
                                         unselectedIconColor = palette.secondaryText,
                                         unselectedTextColor = palette.secondaryText,
                                     ),
@@ -362,6 +431,7 @@ fun InvisibleLockerAppRoot(
                                 preferredMode = state.preferences.preferredEnforcementMode,
                                 nowEpochMillis = state.nowEpochMillis,
                                 onBack = { navController.popBackStack() },
+                                onRefreshCapabilities = viewModel::refreshCapabilities,
                                 onOpenPermissionCenter = {
                                     navController.navigate(PermissionCenterRoute)
                                 },
@@ -413,11 +483,13 @@ fun InvisibleLockerAppRoot(
                                 onSelectTheme = viewModel::setThemePreference,
                                 onSelectDefaultMinutes = viewModel::setDefaultTimerMinutes,
                                 onToggleNotifications = viewModel::setNotificationsEnabled,
-                                onToggleBlockSettings = viewModel::setBlockSettingsDuringSession,
                                 onOpenPermissionCenter = { navController.navigate(PermissionCenterRoute) },
                                 onOpenBackgroundReliability = { navController.navigate(BackgroundReliabilityRoute) },
                                 onOpenLauncherIntegration = { navController.navigate(LauncherIntegrationRoute) },
                                 onOpenUninstallProtection = { navController.navigate(UninstallProtectionRoute) },
+                                onOpenPrivacyPolicy = { navController.navigate(PrivacyPolicyRoute) },
+                                onOpenTerms = { navController.navigate(TermsRoute) },
+                                onOpenDeveloperSupport = { navController.navigate(DeveloperSupportRoute) },
                                 onBuildDiagnosticReport = viewModel::buildDiagnosticReport,
                                 onRefreshCapabilities = viewModel::refreshCapabilities,
                             )
@@ -459,12 +531,31 @@ fun InvisibleLockerAppRoot(
                                 integrityWarnings = state.integrityWarnings,
                                 capabilities = capabilities,
                                 nowEpochMillis = state.nowEpochMillis,
-                                blockSettingsDuringSession = state.preferences.blockSettingsDuringSession,
                                 language = state.preferences.language,
-                                onToggleBlockSettings = viewModel::setBlockSettingsDuringSession,
                                 onRetryRestoration = viewModel::retryRestoration,
                                 onRefresh = viewModel::refreshCapabilities,
                                 onOpenPermissionCenter = { navController.navigate(PermissionCenterRoute) },
+                                onBack = { navController.popBackStack() },
+                            )
+                        }
+
+                        composable<PrivacyPolicyRoute> {
+                            PrivacyPolicyScreen(
+                                language = state.preferences.language,
+                                onBack = { navController.popBackStack() },
+                            )
+                        }
+
+                        composable<TermsRoute> {
+                            TermsAndConditionsScreen(
+                                language = state.preferences.language,
+                                onBack = { navController.popBackStack() },
+                            )
+                        }
+
+                        composable<DeveloperSupportRoute> {
+                            DeveloperAndSupportScreen(
+                                language = state.preferences.language,
                                 onBack = { navController.popBackStack() },
                             )
                         }

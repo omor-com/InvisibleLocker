@@ -1,12 +1,14 @@
 package com.example.feature.launcher
 
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -30,11 +32,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Bluetooth
+import androidx.compose.material.icons.outlined.Call
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -67,17 +73,22 @@ import com.example.domain.model.InstalledAppInfo
 import com.example.domain.model.LockSession
 import com.example.ui.components.AppBrandLogo
 import com.example.ui.components.AppPackageIcon
+import com.example.ui.components.ChipTone
 import com.example.ui.components.MonochromeCard
 import com.example.ui.components.MonochromeOutlinedButton
 import com.example.ui.components.StatusChip
 import com.example.ui.theme.InvisibleLockerTheme
+import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalMonochromePalette
 import kotlinx.coroutines.delay
 
 /**
- * Optional Mode B lightweight monochrome Home Screen launcher.
- * Hides apps belonging to active sessions inside this launcher only and restores
- * them automatically when the session deadline expires.
+ * Mode B Dedicated Focus Home Launcher.
+ *
+ * - While ANY focus session timer is active: switches into Dedicated Focus Mode showing ONLY the
+ *   session's Allowlisted apps + always-allowed Phone/Wi-Fi/Bluetooth shortcuts and live countdown.
+ *   Switching launchers is hidden & locked until the timer completes.
+ * - When idle: displays a clean, searchable app drawer for all installed launchable apps.
  */
 class LauncherActivity : ComponentActivity() {
 
@@ -128,6 +139,20 @@ class LauncherActivity : ComponentActivity() {
                         onLaunchApp = { pkg ->
                             app.container.installedAppRepository.launchApp(pkg)
                         },
+                        onOpenWifiData = {
+                            val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)
+                            } else {
+                                Intent(Settings.ACTION_WIFI_SETTINGS)
+                            }
+                            runCatching { startActivity(intent) }
+                        },
+                        onOpenBluetooth = {
+                            runCatching { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
+                        },
+                        onOpenDialer = {
+                            runCatching { startActivity(Intent(Intent.ACTION_DIAL)) }
+                        },
                         onOpenInvisibleLocker = {
                             startActivity(
                                 Intent(this, MainActivity::class.java).apply {
@@ -151,10 +176,14 @@ private fun LauncherHomeScreen(
     activeSessions: List<LockSession>,
     nowMillis: Long,
     onLaunchApp: (String) -> Unit,
+    onOpenWifiData: () -> Unit,
+    onOpenBluetooth: () -> Unit,
+    onOpenDialer: () -> Unit,
     onOpenInvisibleLocker: () -> Unit,
     onSwitchLauncherSettings: () -> Unit,
 ) {
     val palette = LocalMonochromePalette.current
+    val strings = LocalAppStrings.current
     var searchQuery by remember { mutableStateOf("") }
 
     val activeRunning = remember(activeSessions, nowMillis) {
@@ -165,15 +194,20 @@ private fun LauncherHomeScreen(
         }
     }
 
-    val hiddenPackages = remember(activeRunning) {
-        activeRunning.flatMap { s -> s.appResults.map { it.packageName } }.toSet()
+    val isFocusModeActive = activeRunning.isNotEmpty()
+    val allowedEntries = remember(activeRunning) {
+        activeRunning
+            .flatMap { s -> s.appResults }
+            .distinctBy { it.packageName }
+            .sortedBy { it.appLabel.lowercase() }
+    }
+    val allowedPkgSet = remember(allowedEntries) {
+        allowedEntries.map { it.packageName }.toSet()
     }
 
-    val visibleApps = remember(installedApps, hiddenPackages, searchQuery) {
+    val idleVisibleApps = remember(installedApps, searchQuery) {
         val q = searchQuery.trim().lowercase()
-        installedApps
-            .filter { it.packageName !in hiddenPackages }
-            .filter { q.isEmpty() || it.label.lowercase().contains(q) }
+        installedApps.filter { q.isEmpty() || it.label.lowercase().contains(q) }
     }
 
     Box(
@@ -200,11 +234,11 @@ private fun LauncherHomeScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.clickable { onOpenInvisibleLocker() },
                     ) {
-                        AppBrandLogo(size = 40.dp)
+                        AppBrandLogo(size = 42.dp)
                         Spacer(modifier = Modifier.width(12.dp))
                         Column {
                             Text(
-                                text = "Invisible Locker Home",
+                                text = if (isFocusModeActive) "Focus Home Mode" else "Invisible Locker Home",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = palette.primaryText,
                             )
@@ -215,130 +249,228 @@ private fun LauncherHomeScreen(
                             )
                         }
                     }
-                    IconButton(
-                        onClick = onSwitchLauncherSettings,
-                        modifier = Modifier.testTag("launcher_home_settings_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Settings,
-                            contentDescription = "Default Home settings",
-                            tint = palette.primaryText,
+                    if (!isFocusModeActive) {
+                        IconButton(
+                            onClick = onSwitchLauncherSettings,
+                            modifier = Modifier.testTag("launcher_home_settings_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Settings,
+                                contentDescription = "Default Home settings",
+                                tint = palette.primaryText,
+                            )
+                        }
+                    } else {
+                        StatusChip(
+                            label = "Locked",
+                            icon = Icons.Outlined.Lock,
+                            inverted = true,
+                            tone = ChipTone.PRIMARY,
                         )
                     }
                 }
             }
 
-            if (activeRunning.isNotEmpty()) {
+            if (isFocusModeActive) {
                 item {
-                    MonochromeCard(elevated = true) {
+                    val primary = activeRunning.minByOrNull { it.deadlineEpochMillis } ?: activeRunning.first()
+                    val rem = TimerCalculator.remainingMillis(primary.deadlineEpochMillis, nowMillis)
+                    MonochromeCard(
+                        elevated = true,
+                        accentColor = palette.primaryAccent,
+                    ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "${hiddenPackages.size} app(s) hidden in active vaults",
-                                style = MaterialTheme.typography.titleSmall,
+                                text = primary.vaultNameSnapshot,
+                                style = MaterialTheme.typography.titleMedium,
                                 color = palette.primaryText,
                             )
                             StatusChip(
-                                label = "Active",
-                                icon = Icons.Outlined.VisibilityOff,
+                                label = "${allowedPkgSet.size} Allowed",
+                                icon = Icons.Outlined.CheckCircle,
                                 inverted = true,
+                                tone = ChipTone.SUCCESS,
                             )
                         }
-                        Spacer(modifier = Modifier.height(6.dp))
-                        activeRunning.forEach { session ->
-                            val rem = TimerCalculator.remainingMillis(session.deadlineEpochMillis, nowMillis)
-                            Text(
-                                text = "${session.vaultNameSnapshot}: ${TimerCalculator.formatCountdown(rem)} left",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = palette.secondaryText,
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = TimerCalculator.formatCountdown(rem),
+                            style = MaterialTheme.typography.displayMedium.copy(fontFamily = JetBrainsMonoFontFamily),
+                            color = palette.primaryAccent,
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Only selected apps below + Calls, Wi-Fi, Bluetooth & Data are open until ${TimerCalculator.formatDateTime(primary.deadlineEpochMillis)}.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.secondaryText,
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            MonochromeOutlinedButton(
+                                text = strings.quickPhoneCall,
+                                onClick = onOpenDialer,
+                                icon = Icons.Outlined.Call,
+                                modifier = Modifier.weight(1f),
+                            )
+                            MonochromeOutlinedButton(
+                                text = strings.quickWifiData,
+                                onClick = onOpenWifiData,
+                                icon = Icons.Outlined.Wifi,
+                                modifier = Modifier.weight(1f),
                             )
                         }
                         Spacer(modifier = Modifier.height(8.dp))
-                        MonochromeOutlinedButton(
-                            text = "Open Invisible Locker",
-                            onClick = onOpenInvisibleLocker,
-                            icon = Icons.Outlined.Home,
+                        Row(
                             modifier = Modifier.fillMaxWidth(),
-                        )
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            MonochromeOutlinedButton(
+                                text = strings.quickBluetooth,
+                                onClick = onOpenBluetooth,
+                                icon = Icons.Outlined.Bluetooth,
+                                modifier = Modifier.weight(1f),
+                            )
+                            MonochromeOutlinedButton(
+                                text = "Session Status",
+                                onClick = onOpenInvisibleLocker,
+                                icon = Icons.Outlined.Home,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+
+                item {
+                    Text(
+                        text = "Allowed Focus Apps",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = palette.secondaryText,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+
+                items(allowedEntries, key = { it.packageName }) { allowed ->
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onLaunchApp(allowed.packageName) }
+                            .testTag("launcher_allowed_app_${allowed.packageName}"),
+                        shape = MaterialTheme.shapes.small,
+                        color = palette.surface,
+                        border = BorderStroke(1.dp, palette.successAccent.copy(alpha = 0.45f)),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            AppPackageIcon(
+                                packageName = allowed.packageName,
+                                appLabel = allowed.appLabel,
+                                size = 42.dp,
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(
+                                text = allowed.appLabel,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = palette.primaryText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                                contentDescription = "Launch ${allowed.appLabel}",
+                                tint = palette.successAccent,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
                     }
                 }
             } else {
                 item {
                     MonochromeOutlinedButton(
-                        text = "Manage Vaults & Timers",
+                        text = "Manage Focus Profiles & Timers",
                         onClick = onOpenInvisibleLocker,
                         icon = Icons.Outlined.Home,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-            }
 
-            item {
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    singleLine = true,
-                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-                    trailingIcon = {
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { searchQuery = "" }) {
-                                Icon(Icons.Outlined.Close, contentDescription = "Clear search")
-                            }
-                        }
-                    },
-                    placeholder = { Text("Search apps...") },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("launcher_search_input"),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = palette.primaryText,
-                        unfocusedBorderColor = palette.divider,
-                        focusedTextColor = palette.primaryText,
-                        unfocusedTextColor = palette.primaryText,
-                        cursorColor = palette.primaryText,
-                    ),
-                )
-            }
+                item {
+                    AnimatedVisibility(visible = true) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            singleLine = true,
+                            leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                            trailingIcon = {
+                                if (searchQuery.isNotEmpty()) {
+                                    IconButton(onClick = { searchQuery = "" }) {
+                                        Icon(Icons.Outlined.Close, contentDescription = "Clear search")
+                                    }
+                                }
+                            },
+                            placeholder = { Text("Search apps...") },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("launcher_search_input"),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = palette.primaryAccent,
+                                unfocusedBorderColor = palette.divider,
+                                focusedTextColor = palette.primaryText,
+                                unfocusedTextColor = palette.primaryText,
+                                cursorColor = palette.primaryAccent,
+                            ),
+                        )
+                    }
+                }
 
-            items(visibleApps, key = { it.packageName }) { app ->
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onLaunchApp(app.packageName) }
-                        .testTag("launcher_app_${app.packageName}"),
-                    shape = MaterialTheme.shapes.small,
-                    color = palette.surface,
-                    border = BorderStroke(1.dp, palette.divider),
-                ) {
-                    Row(
+                items(idleVisibleApps, key = { it.packageName }) { app ->
+                    Surface(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                            .clickable { onLaunchApp(app.packageName) }
+                            .testTag("launcher_app_${app.packageName}"),
+                        shape = MaterialTheme.shapes.small,
+                        color = palette.surface,
+                        border = BorderStroke(1.dp, palette.divider),
                     ) {
-                        AppPackageIcon(
-                            packageName = app.packageName,
-                            appLabel = app.label,
-                            size = 40.dp,
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(
-                            text = app.label,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = palette.primaryText,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
-                            contentDescription = "Launch ${app.label}",
-                            tint = palette.secondaryText,
-                            modifier = Modifier.size(18.dp),
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            AppPackageIcon(
+                                packageName = app.packageName,
+                                appLabel = app.label,
+                                size = 40.dp,
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(
+                                text = app.label,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = palette.primaryText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                                contentDescription = "Launch ${app.label}",
+                                tint = palette.secondaryText,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
                     }
                 }
             }

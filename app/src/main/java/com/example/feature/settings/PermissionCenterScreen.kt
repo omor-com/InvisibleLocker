@@ -64,6 +64,7 @@ import com.example.core.model.CapabilityReport
 import com.example.core.time.TimerCalculator
 import com.example.domain.model.PermissionStatusRecord
 import com.example.platform.devicepolicy.LockerDeviceAdminReceiver
+import com.example.ui.components.ChipTone
 import com.example.ui.components.MonochromeCard
 import com.example.ui.components.MonochromeOutlinedButton
 import com.example.ui.components.MonochromePrimaryButton
@@ -102,6 +103,7 @@ fun PermissionCenterScreen(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val isBn = language == AppLanguage.BENGALI
+    val batteryFullyUnrestricted = capabilities.batteryOptimizationIgnored && capabilities.backgroundUnrestricted
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -131,15 +133,15 @@ fun PermissionCenterScreen(
         PermissionGuideItem(
             id = "accessibility_service",
             icon = Icons.Outlined.AccessibilityNew,
-            titleEn = "1. Accessibility Service (App & Settings Guard)",
-            titleBn = "১. অ্যাক্সেসিবিলিটি সার্ভিস (অ্যাপ ও সেটিংস গার্ড)",
+            titleEn = "1. Accessibility Service (Allowlist & Settings Lock)",
+            titleBn = "১. অ্যাক্সেসিবিলিটি সার্ভিস (অ্যালাউলিস্ট ও সেটিংস লক)",
             statusOk = capabilities.accessibilityServiceEnabled,
             statusTextEn = if (capabilities.accessibilityServiceEnabled) "Enabled" else "Required",
             statusTextBn = if (capabilities.accessibilityServiceEnabled) "চালু" else "প্রয়োজন",
-            whyEn = "Detects selected apps and Settings/Uninstaller during an active timer while leaving Wi-Fi, Bluetooth, Mobile Data, and Phone Calls accessible. Collects zero text or passwords.",
-            whyBn = "সক্রিয় টাইমার চলাকালীন নির্বাচিত অ্যাপ ও সেটিংস/আনইনস্টলার ব্লক করে, তবে ওয়াই-ফাই, ব্লুটুথ, ডাটা ও কলিং খোলা রাখে। কোনো পাসওয়ার্ড বা লেখা সংগ্রহ করে না।",
-            stepsEn = "Tap Open Settings -> Installed/Downloaded Services -> Invisible Locker App Guard -> Enable.",
-            stepsBn = "সেটিংস খুলুন -> ডাউনলোডেড সার্ভিসেস -> Invisible Locker App Guard -> চালু করুন।",
+            whyEn = "Allows ONLY selected apps (+ Wi-Fi, Bluetooth, Data, Calls) and enforces mandatory Settings lock during every timer. Zero text/content captured.",
+            whyBn = "সক্রিয় টাইমারে কেবল নির্বাচিত অনুমোদিত অ্যাপ (+ ওয়াই-ফাই, ব্লুটুথ, ডাটা, কল) চালু রাখে এবং বাকি সব অ্যাপ ও সেটিংস/আনইনস্টলার লক করে।",
+            stepsEn = "Open Settings -> Downloaded/Installed Services -> Invisible Locker App Guard -> Enable.",
+            stepsBn = "সেটিংস -> ডাউনলোডেড সার্ভিসেস -> Invisible Locker App Guard -> চালু করুন।",
             actionLabelEn = "Open Accessibility Settings",
             actionLabelBn = "অ্যাক্সেসিবিলিটি সেটিংস খুলুন",
             onOpenSettings = {
@@ -152,10 +154,10 @@ fun PermissionCenterScreen(
             titleEn = "2. Device Admin (Uninstall Protection)",
             titleBn = "২. ডিভাইস অ্যাডমিন (আনইনস্টল সুরক্ষা)",
             statusOk = capabilities.deviceAdminEnabled,
-            statusTextEn = if (capabilities.deviceAdminEnabled) "Active" else "Recommended",
+            statusTextEn = if (capabilities.deviceAdminEnabled) "Active" else "Required",
             statusTextBn = if (capabilities.deviceAdminEnabled) "চালু" else "প্রয়োজন",
-            whyEn = "Prevents users from easily uninstalling Invisible Locker from Settings or the Home launcher unless Device Admin is explicitly deactivated first.",
-            whyBn = "ডিভাইস অ্যাডমিন বন্ধ না করা পর্যন্ত কেউ সহজে অ্যাপ ডিলিট বা আনইনস্টল করতে পারবে না।",
+            whyEn = "Required before starting any session so Invisible Locker cannot be uninstalled until Device Admin is turned off after the timer.",
+            whyBn = "সেশন শুরু করার আগে এটি চালু থাকা আবশ্যক, যাতে কেউ সহজে অ্যাপ ডিলিট বা আনইনস্টল করতে না পারে।",
             stepsEn = "Tap Activate Device Admin and confirm on Android's Device Admin screen.",
             stepsBn = "ডিভাইস অ্যাডমিন চালু বোতামে চাপুন এবং অ্যান্ড্রয়েড স্ক্রিনে Activate নির্বাচন করুন।",
             actionLabelEn = if (capabilities.deviceAdminEnabled) "Manage Device Admin" else "Activate Device Admin",
@@ -175,17 +177,41 @@ fun PermissionCenterScreen(
             },
         ),
         PermissionGuideItem(
+            id = "battery_optimization",
+            icon = Icons.Outlined.BatterySaver,
+            titleEn = "3. Battery Unrestricted (Optional • Recommended)",
+            titleBn = "৩. ব্যাটারি আনরেস্ট্রিক্টেড (ঐচ্ছিক • প্রস্তাবিত)",
+            statusOk = batteryFullyUnrestricted,
+            statusTextEn = if (batteryFullyUnrestricted) "Unrestricted" else "Optional",
+            statusTextBn = if (batteryFullyUnrestricted) "অবাধ" else "ঐচ্ছিক",
+            whyEn = "Optional: Helps prevent OEM battery killers from stopping AccessibilityService mid-session. Sessions can still start without it.",
+            whyBn = "ঐচ্ছিক: ফোনের ব্যাকগ্রাউন্ড কিলার যাতে মাঝপথে অ্যাক্সেসিবিলিটি সার্ভিস বন্ধ না করে তার জন্য সহায়ক; এটি ছাড়াও সেশন শুরু করা যাবে।",
+            stepsEn = "Tap below -> Battery -> Choose Unrestricted & Allow background usage.",
+            stepsBn = "নিচের বোতামে চাপুন -> Battery -> Unrestricted এবং Allow background usage নির্বাচন করুন।",
+            actionLabelEn = "Open App Info -> Battery",
+            actionLabelBn = "অ্যাপ ইনফো -> ব্যাটারি খুলুন",
+            onOpenSettings = {
+                val appDetailsIntent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.parse("package:${context.packageName}")
+                }
+                runCatching { activityResultRefresh.launch(appDetailsIntent) }
+                    .onFailure {
+                        runCatching { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+                    }
+            },
+        ),
+        PermissionGuideItem(
             id = "notifications",
             icon = Icons.Outlined.Notifications,
-            titleEn = "3. Notifications",
-            titleBn = "৩. নোটিফিকেশন",
+            titleEn = "4. Notifications & Keep-Alive Timer",
+            titleBn = "৪. নোটিফিকেশন ও কিপ-অ্যালাইভ টাইমার",
             statusOk = capabilities.notificationsGranted,
-            statusTextEn = if (capabilities.notificationsGranted) "Granted" else "Recommended",
-            statusTextBn = if (capabilities.notificationsGranted) "অনুমোদিত" else "প্রস্তাবিত",
-            whyEn = "Notifies when focus sessions end, when apps are restored, or if protection changes mid-session.",
-            whyBn = "সেশন শেষ হলে, অ্যাপ পুনরুদ্ধার হলে অথবা সুরক্ষা পরিবর্তিত হলে সতর্কবার্তা পাঠায়।",
-            stepsEn = "Tap Request/Open Settings and allow Invisible Locker notifications.",
-            stepsBn = "সেটিংস বা অনুমতি বোতামে চাপুন এবং নোটিফিকেশন অনুমোদন দিন।",
+            statusTextEn = if (capabilities.notificationsGranted) "Granted" else "Required",
+            statusTextBn = if (capabilities.notificationsGranted) "অনুমোদিত" else "প্রয়োজন",
+            whyEn = "Required for the active Keep-Alive foreground service countdown and session completion alerts.",
+            whyBn = "সক্রিয় কিপ-অ্যালাইভ টাইমার সার্ভিস ও সেশন শেষের সতর্কবার্তার জন্য আবশ্যক।",
+            stepsEn = "Tap below and grant notification permission.",
+            stepsBn = "নিচের বোতামে চাপুন এবং নোটিফিকেশন অনুমোদন দিন।",
             actionLabelEn = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !capabilities.notificationsGranted) {
                 "Allow Notifications"
             } else {
@@ -210,15 +236,15 @@ fun PermissionCenterScreen(
         PermissionGuideItem(
             id = "exact_alarm",
             icon = Icons.Outlined.Alarm,
-            titleEn = "4. Exact Alarms",
-            titleBn = "৪. সঠিক সময় অ্যালার্ম (Exact Alarms)",
+            titleEn = "5. Exact Alarms (Recommended)",
+            titleBn = "৫. সঠিক সময় অ্যালার্ম (প্রস্তাবিত)",
             statusOk = capabilities.exactAlarmAccessAvailable,
-            statusTextEn = if (capabilities.exactAlarmAccessAvailable) "Granted" else "WorkManager Fallback",
-            statusTextBn = if (capabilities.exactAlarmAccessAvailable) "অনুমোদিত" else "ফলব্যাক মোড",
+            statusTextEn = if (capabilities.exactAlarmAccessAvailable) "Granted" else "Fallback",
+            statusTextBn = if (capabilities.exactAlarmAccessAvailable) "অনুমোদিত" else "ফলব্যাক",
             whyEn = "Triggers automatic session completion promptly at your stored deadline even during Android Doze mode.",
             whyBn = "অ্যান্ড্রয়েড ডোজ মোডেও নির্ধারিত সময়ে সেশন স্বয়ংক্রিয়ভাবে শেষ করতে সাহায্য করে।",
-            stepsEn = "Open Alarms & Reminders for Invisible Locker and toggle Allow setting alarms and reminders.",
-            stepsBn = "Alarms & Reminders সেটিংস খুলে Invisible Locker এর জন্য অনুমতি চালু করুন।",
+            stepsEn = "Open Alarms & Reminders for Invisible Locker and toggle Allow.",
+            stepsBn = "Alarms & Reminders সেটিংস খুলে অনুমতি চালু করুন।",
             actionLabelEn = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) "Open Alarm Settings" else null,
             actionLabelBn = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) "অ্যালার্ম সেটিংস খুলুন" else null,
             onOpenSettings = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -233,40 +259,17 @@ fun PermissionCenterScreen(
             },
         ),
         PermissionGuideItem(
-            id = "battery_optimization",
-            icon = Icons.Outlined.BatterySaver,
-            titleEn = "5. Battery Optimization",
-            titleBn = "৫. ব্যাটারি অপ্টিমাইজেশন",
-            statusOk = capabilities.batteryOptimizationIgnored,
-            statusTextEn = if (capabilities.batteryOptimizationIgnored) "Unrestricted" else "Optimized",
-            statusTextBn = if (capabilities.batteryOptimizationIgnored) "অবাধ" else "সীমিত",
-            whyEn = "Prevents aggressive OEM background killing from stopping Accessibility Service or delayed timers.",
-            whyBn = "ফোনের ব্যাকগ্রাউন্ড কিলার যাতে অ্যাক্সেসিবিলিটি সার্ভিস বা টাইমার বন্ধ না করে।",
-            stepsEn = "Open Battery settings for Invisible Locker and select Unrestricted / Don't optimize.",
-            stepsBn = "অ্যাপ ব্যাটারি সেটিংসে গিয়ে Unrestricted বা Don't optimize নির্বাচন করুন।",
-            actionLabelEn = "Open Battery Settings",
-            actionLabelBn = "ব্যাটারি সেটিংস খুলুন",
-            onOpenSettings = {
-                val appDetailsIntent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                    data = Uri.parse("package:${context.packageName}")
-                }
-                val batteryListIntent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-                runCatching { context.startActivity(batteryListIntent) }
-                    .onFailure { runCatching { context.startActivity(appDetailsIntent) } }
-            },
-        ),
-        PermissionGuideItem(
             id = "home_launcher",
             icon = Icons.Outlined.Home,
-            titleEn = "6. Optional Home Launcher (Mode B)",
-            titleBn = "৬. ঐচ্ছিক হোম লঞ্চার (মোড B)",
+            titleEn = "6. Focus Home Launcher (Required for Mode B)",
+            titleBn = "৬. ফোকাস হোম লঞ্চার (মোড B-এর জন্য আবশ্যক)",
             statusOk = capabilities.customLauncherDefault,
-            statusTextEn = if (capabilities.customLauncherDefault) "Default Home" else "Optional",
-            statusTextBn = if (capabilities.customLauncherDefault) "ডিফল্ট হোম" else "ঐচ্ছিক",
-            whyEn = "Only needed if you choose Mode B to hide blocked apps inside Invisible Locker's own monochrome Home launcher.",
-            whyBn = "শুধুমাত্র মোড B-তে ইনভিজিবল লকারের নিজস্ব হোম লঞ্চার থেকে ব্লককৃত অ্যাপ লুকাতে প্রয়োজন।",
-            stepsEn = "Tap Choose Home App and select Invisible Locker Home, or keep your existing launcher for Mode A.",
-            stepsBn = "ডিফল্ট হোম হিসেবে Invisible Locker নির্বাচন করুন, অথবা মোড A-তে আগের লঞ্চার রাখুন।",
+            statusTextEn = if (capabilities.customLauncherDefault) "Default Home" else "Mode B Only",
+            statusTextBn = if (capabilities.customLauncherDefault) "ডিফল্ট হোম" else "শুধু মোড B",
+            whyEn = "Required when starting Mode B so the Home screen switches into Dedicated Focus Mode showing ONLY allowed apps.",
+            whyBn = "মোড B-তে ফোকাস চলাকালীন হোম স্ক্রিনে শুধু অনুমোদিত অ্যাপ দেখানোর জন্য আবশ্যক।",
+            stepsEn = "Tap Choose Home App and select Invisible Locker Home.",
+            stepsBn = "ডিফল্ট হোম হিসেবে Invisible Locker নির্বাচন করুন।",
             actionLabelEn = "Choose Home App",
             actionLabelBn = "হোম অ্যাপ নির্বাচন করুন",
             onOpenSettings = {
@@ -284,14 +287,14 @@ fun PermissionCenterScreen(
             id = "package_visibility",
             icon = Icons.Outlined.Apps,
             titleEn = "7. Package Visibility Queries",
-            titleBn = "৭. প্যাকেজ দৃশ্যমানতা (Package Visibility)",
+            titleBn = "৭. প্যাকেজ দৃশ্যমানতা",
             statusOk = capabilities.packageVisibilityConfigured,
             statusTextEn = "Configured",
             statusTextBn = "কনফিগার্ড",
-            whyEn = "Uses narrow MAIN/LAUNCHER, HOME, and DIAL intent queries to list apps and keep Default Caller exempt.",
-            whyBn = "অ্যাপ তালিকাভুক্ত করতে ও ডিফল্ট ডায়ালার/কলিং অ্যাপ সুরক্ষিত রাখতে সীমিত কোয়েরি ব্যবহার করে।",
-            stepsEn = "Configured automatically — no manual permission required.",
-            stepsBn = "স্বয়ংক্রিয়ভাবে সেট করা আছে — কোনো অতিরিক্ত অনুমতি প্রয়োজন নেই।",
+            whyEn = "Uses narrow MAIN/LAUNCHER, HOME, and DIAL intent queries to list apps and keep Default Caller open.",
+            whyBn = "অ্যাপ তালিকাভুক্ত করতে ও ডিফল্ট ডায়ালার খোলা রাখতে সীমিত কোয়েরি ব্যবহার করে।",
+            stepsEn = "Configured automatically.",
+            stepsBn = "স্বয়ংক্রিয়ভাবে সেট করা আছে।",
             actionLabelEn = null,
             actionLabelBn = null,
             onOpenSettings = null,
@@ -338,12 +341,16 @@ fun PermissionCenterScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item {
-                    MonochromeCard(elevated = true) {
+                    val allCoreOk = capabilities.isReadyForAppBlocking
+                    MonochromeCard(
+                        elevated = true,
+                        accentColor = if (allCoreOk) palette.successAccent else palette.primaryAccent,
+                    ) {
                         Text(
                             text = if (isBn) {
-                                "অ্যাক্সেসিবিলিটি + ডিভাইস অ্যাডমিন সুরক্ষা"
+                                "V3 প্রি-স্টার্ট পারমিশন গেট"
                             } else {
-                                "Accessibility + Device Admin Guard"
+                                "V3 Pre-Start Permission Gate"
                             },
                             style = MaterialTheme.typography.titleMedium,
                             color = palette.primaryText,
@@ -351,9 +358,9 @@ fun PermissionCenterScreen(
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = if (isBn) {
-                                "ডিভাইস অ্যাডমিন অ্যাপ সহজে ডিলিট হওয়া আটকায় এবং অ্যাক্সেসিবিলিটি সার্ভিস সক্রিয় টাইমারে অ্যাপ ও সেটিংস লক করে (ওয়াই-ফাই, ব্লুটুথ, ডাটা ও কল খোলা রেখে)।"
+                                "সেশন শুরু করার আগে Accessibility, Device Admin এবং Notifications চালু থাকতে হবে (মোড B-তে Default Home Launcher-ও প্রয়োজন)। Battery Unrestricted ঐচ্ছিক।"
                             } else {
-                                "Device Admin protects against casual uninstallation, while Accessibility Service locks chosen apps and Settings during active timers (keeping Wi-Fi, Bluetooth, Data, and Calls accessible)."
+                                "Accessibility, Device Admin, and Notifications are required before starting a session (plus Default Home Launcher for Mode B). Battery Unrestricted is optional."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = palette.secondaryText,
@@ -372,9 +379,10 @@ fun PermissionCenterScreen(
 
                 items(items, key = { it.id }) { item ->
                     val record = statusTimestamps[item.id]
-                    val highlight = !item.statusOk && (item.id == "accessibility_service" || item.id == "device_admin")
+                    val highlight = !item.statusOk && item.id in setOf("accessibility_service", "device_admin", "notifications")
                     MonochromeCard(
                         elevated = highlight,
+                        accentColor = if (item.statusOk) palette.successAccent else palette.warningAccent,
                         modifier = Modifier.testTag("permission_card_${item.id}"),
                     ) {
                         Row(
@@ -386,7 +394,7 @@ fun PermissionCenterScreen(
                                 Icon(
                                     imageVector = item.icon,
                                     contentDescription = null,
-                                    tint = palette.primaryText,
+                                    tint = if (item.statusOk) palette.successAccent else palette.warningAccent,
                                 )
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Text(
@@ -400,6 +408,7 @@ fun PermissionCenterScreen(
                                 label = if (isBn) item.statusTextBn else item.statusTextEn,
                                 icon = if (item.statusOk) Icons.Outlined.CheckCircle else Icons.Outlined.WarningAmber,
                                 inverted = item.statusOk,
+                                tone = if (item.statusOk) ChipTone.SUCCESS else ChipTone.WARNING,
                             )
                         }
 

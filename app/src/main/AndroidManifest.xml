@@ -8,6 +8,9 @@
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <!-- Runtime-requested on Android 13+ only when notifications are enabled -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Keep-alive foreground service during active focus sessions to prevent OEM background kills -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
     <!--
         Narrow package visibility queries for launchable user apps, active Home launcher, and Default Dialer.
@@ -104,6 +107,15 @@
         <receiver
             android:name=".platform.alarms.DeadlineAlarmReceiver"
             android:exported="false" />
+
+        <service
+            android:name=".platform.restoration.SessionKeepAliveService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Active focus timer countdown and Accessibility app-guard supervision until scheduled deadline" />
+        </service>
 
         <receiver
             android:name=".platform.boot.BootRecoveryReceiver"

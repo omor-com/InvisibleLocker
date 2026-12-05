@@ -57,6 +57,7 @@ import com.example.core.i18n.LocalAppStrings
 import com.example.domain.model.InstalledAppInfo
 import com.example.domain.model.VaultSummary
 import com.example.ui.components.AppPackageIcon
+import com.example.ui.components.ChipTone
 import com.example.ui.components.MonochromePrimaryButton
 import com.example.ui.components.StatusChip
 import com.example.ui.theme.LocalMonochromePalette
@@ -106,11 +107,11 @@ fun AppSelectionScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("Select Apps", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("Select Allowed Apps", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
-                            text = "${selectedMap.size} selected",
+                            text = "${selectedMap.size} allowed during session",
                             style = MaterialTheme.typography.labelSmall,
-                            color = palette.secondaryText,
+                            color = palette.successAccent,
                         )
                     }
                 },
@@ -144,7 +145,7 @@ fun AppSelectionScreen(
                     contentAlignment = Alignment.Center,
                 ) {
                     MonochromePrimaryButton(
-                        text = "Save Selection (${selectedMap.size})",
+                        text = "Save Allowlist (${selectedMap.size})",
                         onClick = {
                             val pairs = selectedMap.entries
                                 .map { it.key to it.value }
@@ -189,21 +190,21 @@ fun AppSelectionScreen(
                                 }
                             }
                         },
-                        placeholder = { Text("Search installed launchable apps") },
+                        placeholder = { Text("Search apps you want to ALLOW") },
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("app_search_input"),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = palette.primaryText,
+                            focusedBorderColor = palette.primaryAccent,
                             unfocusedBorderColor = palette.divider,
                             focusedTextColor = palette.primaryText,
                             unfocusedTextColor = palette.primaryText,
-                            cursorColor = palette.primaryText,
+                            cursorColor = palette.primaryAccent,
                         ),
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "Default Caller/Phone, Wi-Fi, Bluetooth, Mobile Data, Emergency, Keyboards, and Active Launcher are protected by default and cannot be blocked.",
+                        text = "Check ONLY the apps you want to USE during this focus session. Unselected apps & Settings stay locked. Calls, Wi-Fi, Bluetooth & Data stay open automatically.",
                         style = MaterialTheme.typography.bodySmall,
                         color = palette.secondaryText,
                     )
@@ -222,7 +223,7 @@ fun AppSelectionScreen(
                                 },
                                 modifier = Modifier.testTag("select_all_eligible_button"),
                             ) {
-                                Text(strings.selectAllEligible, color = palette.primaryText)
+                                Text(strings.selectAllEligible, color = palette.primaryAccent)
                             }
                             TextButton(
                                 onClick = { selectedMap.clear() },
@@ -243,8 +244,8 @@ fun AppSelectionScreen(
                                 onCheckedChange = { showPackageDetails = it },
                                 modifier = Modifier.testTag("toggle_package_details"),
                                 colors = SwitchDefaults.colors(
-                                    checkedThumbColor = palette.background,
-                                    checkedTrackColor = palette.primaryText,
+                                    checkedThumbColor = palette.onAccent,
+                                    checkedTrackColor = palette.primaryAccent,
                                     uncheckedThumbColor = palette.secondaryText,
                                     uncheckedTrackColor = palette.elevatedSurface,
                                     uncheckedBorderColor = palette.divider,
@@ -259,7 +260,7 @@ fun AppSelectionScreen(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center,
                     ) {
-                        CircularProgressIndicator(color = palette.primaryText)
+                        CircularProgressIndicator(color = palette.primaryAccent)
                     }
                 } else {
                     LazyColumn(
@@ -287,7 +288,7 @@ fun AppSelectionScreen(
                                 color = if (isSelected) palette.elevatedSurface else palette.surface,
                                 border = BorderStroke(
                                     width = if (isSelected) 1.5.dp else 1.dp,
-                                    color = if (isSelected) palette.primaryText else palette.divider,
+                                    color = if (isSelected) palette.successAccent else palette.divider,
                                 ),
                             ) {
                                 Row(
@@ -321,9 +322,15 @@ fun AppSelectionScreen(
                                         }
                                         if (!app.isEligibleForBlocking) {
                                             Text(
-                                                text = app.ineligibilityReason ?: "Protected system package",
+                                                text = app.ineligibilityReason ?: "Auto-handled by system guard",
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = palette.disabled,
+                                            )
+                                        } else if (isSelected) {
+                                            Text(
+                                                text = "Allowed while session is active",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = palette.successAccent,
                                             )
                                         } else if (app.assignedVaultNames.isNotEmpty()) {
                                             Text(
@@ -333,7 +340,7 @@ fun AppSelectionScreen(
                                             )
                                         } else {
                                             Text(
-                                                text = "Supported",
+                                                text = "Tap to allow during focus",
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = palette.secondaryText,
                                             )
@@ -350,15 +357,16 @@ fun AppSelectionScreen(
                                                 }
                                             },
                                             colors = CheckboxDefaults.colors(
-                                                checkedColor = palette.primaryText,
-                                                checkmarkColor = palette.background,
+                                                checkedColor = palette.successAccent,
+                                                checkmarkColor = palette.onAccent,
                                                 uncheckedColor = palette.secondaryText,
                                             ),
                                         )
                                     } else {
                                         StatusChip(
-                                            label = "Protected",
+                                            label = "Auto",
                                             icon = Icons.Outlined.Info,
+                                            tone = ChipTone.PRIMARY,
                                         )
                                     }
                                 }

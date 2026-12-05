@@ -218,12 +218,18 @@ class SessionCoordinatorTest {
     private fun capabilityChecker(
         accessibilityEnabled: Boolean,
         customLauncherDefault: Boolean = false,
+        deviceAdminEnabled: Boolean = true,
+        notificationsGranted: Boolean = true,
+        batteryOptimizationIgnored: Boolean = true,
+        backgroundUnrestricted: Boolean = true,
     ): CapabilityChecker = object : CapabilityChecker {
         override fun inspectCapabilities() = CapabilityReport(
             accessibilityServiceEnabled = accessibilityEnabled,
-            notificationsGranted = true,
+            deviceAdminEnabled = deviceAdminEnabled,
+            notificationsGranted = notificationsGranted,
             exactAlarmAccessAvailable = true,
-            batteryOptimizationIgnored = true,
+            batteryOptimizationIgnored = batteryOptimizationIgnored,
+            backgroundUnrestricted = backgroundUnrestricted,
             customLauncherDefault = customLauncherDefault,
             packageVisibilityConfigured = true,
             bootRecoveryAvailable = true,
@@ -261,6 +267,74 @@ class SessionCoordinatorTest {
         val result = coordinator.startSession(vault.id, 30, EnforcementMode.ACCESSIBILITY_BLOCK)
         assertTrue(result.isFailure)
         assertTrue(sessionRepo.getAllSessions().isEmpty())
+    }
+
+    @Test
+    fun `V3 permission gate blocks start if Device Admin, Notifications, or Mode B Default Home is missing, while Battery Unrestricted stays optional`() = runTest {
+        val clock = FakeClock()
+        val vaultRepo = FakeVaultRepository()
+        val sessionRepo = FakeSessionRepository()
+        val vault = vaultRepo.createVault("Strict Focus").getOrThrow()
+        vaultRepo.setVaultApps(vault.id, listOf("com.app.allowed" to "Allowed App"))
+
+        val noAdminCoordinator = SessionCoordinator(
+            vaultRepository = vaultRepo,
+            sessionRepository = sessionRepo,
+            capabilityChecker = capabilityChecker(accessibilityEnabled = true, deviceAdminEnabled = false),
+            enforcementController = FakeEnforcementController(),
+            timerScheduler = FakeTimerScheduler(),
+            notificationController = FakeNotificationController(),
+            clock = clock,
+        )
+        val noAdminRes = noAdminCoordinator.startSession(vault.id, 30, EnforcementMode.ACCESSIBILITY_BLOCK)
+        assertTrue(noAdminRes.isFailure)
+        assertTrue(noAdminRes.exceptionOrNull()?.message?.contains("Device Admin") == true)
+
+        val noNotifCoordinator = SessionCoordinator(
+            vaultRepository = vaultRepo,
+            sessionRepository = sessionRepo,
+            capabilityChecker = capabilityChecker(accessibilityEnabled = true, notificationsGranted = false),
+            enforcementController = FakeEnforcementController(),
+            timerScheduler = FakeTimerScheduler(),
+            notificationController = FakeNotificationController(),
+            clock = clock,
+        )
+        val notifRes = noNotifCoordinator.startSession(vault.id, 30, EnforcementMode.ACCESSIBILITY_BLOCK)
+        assertTrue(notifRes.isFailure)
+        assertTrue(notifRes.exceptionOrNull()?.message?.contains("Notifications") == true)
+
+        val noHomeModeBCoordinator = SessionCoordinator(
+            vaultRepository = vaultRepo,
+            sessionRepository = sessionRepo,
+            capabilityChecker = capabilityChecker(accessibilityEnabled = true, customLauncherDefault = false),
+            enforcementController = FakeEnforcementController(),
+            timerScheduler = FakeTimerScheduler(),
+            notificationController = FakeNotificationController(),
+            clock = clock,
+        )
+        val modeBRes = noHomeModeBCoordinator.startSession(vault.id, 30, EnforcementMode.LAUNCHER_AND_ACCESSIBILITY)
+        assertTrue(modeBRes.isFailure)
+        assertTrue(modeBRes.exceptionOrNull()?.message?.contains("Default Home Launcher") == true)
+
+        assertTrue(sessionRepo.getAllSessions().isEmpty())
+
+        // Battery optimization / background unrestricted is optional: session MUST start even when false.
+        val restrictedBatteryCoordinator = SessionCoordinator(
+            vaultRepository = vaultRepo,
+            sessionRepository = sessionRepo,
+            capabilityChecker = capabilityChecker(
+                accessibilityEnabled = true,
+                batteryOptimizationIgnored = false,
+                backgroundUnrestricted = false,
+            ),
+            enforcementController = FakeEnforcementController(),
+            timerScheduler = FakeTimerScheduler(),
+            notificationController = FakeNotificationController(),
+            clock = clock,
+        )
+        val batteryOptionalRes = restrictedBatteryCoordinator.startSession(vault.id, 30, EnforcementMode.ACCESSIBILITY_BLOCK)
+        assertTrue(batteryOptionalRes.isSuccess)
+        assertEquals(SessionStatus.ACTIVE_LOCK, batteryOptionalRes.getOrThrow().status)
     }
 
     @Test
