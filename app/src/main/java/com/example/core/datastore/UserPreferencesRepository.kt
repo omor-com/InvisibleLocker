@@ -33,6 +33,8 @@ data class UserPreferences(
 )
 
 class UserPreferencesRepository(private val context: Context) {
+    private val syncPrefs = context.getSharedPreferences("invisible_locker_onboarding_sync", Context.MODE_PRIVATE)
+
     private object Keys {
         val THEME = stringPreferencesKey("theme_preference")
         val LANGUAGE = stringPreferencesKey("app_language")
@@ -43,6 +45,14 @@ class UserPreferencesRepository(private val context: Context) {
         val NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
         val ACKNOWLEDGED_LIMITATIONS = booleanPreferencesKey("acknowledged_limitations")
         val LAST_DONATE_PROMPT_EPOCH = longPreferencesKey("last_donate_prompt_epoch")
+    }
+
+    fun initialPreferencesSync(): UserPreferences {
+        val syncDone = syncPrefs.getBoolean("onboarding_completed", false)
+        return UserPreferences(
+            onboardingCompleted = syncDone,
+            acknowledgedLimitations = syncDone,
+        )
     }
 
     val preferences: Flow<UserPreferences> = context.userPrefsDataStore.data.map { prefs ->
@@ -59,16 +69,22 @@ class UserPreferencesRepository(private val context: Context) {
         } ?: LauncherMode.EXISTING_LAUNCHER
 
         val mode = EnforcementMode.fromPersisted(prefs[Keys.PREFERRED_MODE])
+        val dsCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false
+        val syncCompleted = syncPrefs.getBoolean("onboarding_completed", false)
+        val effectiveCompleted = dsCompleted || syncCompleted
+        if (dsCompleted && !syncCompleted) {
+            syncPrefs.edit().putBoolean("onboarding_completed", true).apply()
+        }
 
         UserPreferences(
             themePreference = theme,
             language = language,
             launcherMode = launcherMode,
-            onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
+            onboardingCompleted = effectiveCompleted,
             preferredEnforcementMode = mode,
             defaultTimerMinutes = (prefs[Keys.DEFAULT_TIMER_MINUTES] ?: 60).coerceIn(1, 1440),
             notificationsEnabled = prefs[Keys.NOTIFICATIONS_ENABLED] ?: true,
-            acknowledgedLimitations = prefs[Keys.ACKNOWLEDGED_LIMITATIONS] ?: false,
+            acknowledgedLimitations = (prefs[Keys.ACKNOWLEDGED_LIMITATIONS] ?: false) || effectiveCompleted,
             lastDonatePromptEpochMillis = prefs[Keys.LAST_DONATE_PROMPT_EPOCH] ?: 0L,
         )
     }
@@ -92,6 +108,7 @@ class UserPreferencesRepository(private val context: Context) {
     }
 
     suspend fun setOnboardingCompleted(completed: Boolean, acknowledgedLimitations: Boolean = completed) {
+        syncPrefs.edit().putBoolean("onboarding_completed", completed).commit()
         context.userPrefsDataStore.edit {
             it[Keys.ONBOARDING_COMPLETED] = completed
             it[Keys.ACKNOWLEDGED_LIMITATIONS] = acknowledgedLimitations

@@ -32,6 +32,7 @@ import kotlinx.coroutines.launch
 
 data class LockerMainUiState(
     val preferences: UserPreferences = UserPreferences(),
+    val preferencesLoaded: Boolean = false,
     val vaults: List<VaultSummary> = emptyList(),
     val sessions: List<LockSession> = emptyList(),
     val activeSessions: List<LockSession> = emptyList(),
@@ -73,12 +74,22 @@ data class LockerMainUiState(
      * V3 Allowlist: packages explicitly permitted to run during active focus sessions.
      */
     val allowedPackageNamesInActiveSession: Set<String>
-        get() = runningActiveSessions
-            .flatMap { session -> session.appResults.map { it.packageName } }
-            .toSet()
+        get() {
+            val vaultById = vaults.associateBy { it.id }
+            return runningActiveSessions
+                .flatMap { session ->
+                    if (session.appResults.isNotEmpty()) {
+                        session.appResults.map { it.packageName }
+                    } else {
+                        vaultById[session.vaultId]?.apps.orEmpty().map { it.packageName }
+                    }
+                }
+                .toSet()
+        }
 
     val shouldShowDailyDonateDialog: Boolean
-        get() = preferences.onboardingCompleted &&
+        get() = preferencesLoaded &&
+            preferences.onboardingCompleted &&
             (nowEpochMillis - preferences.lastDonatePromptEpochMillis) >= ONE_DAY_MILLIS
 
     companion object {
@@ -125,10 +136,16 @@ class LockerViewModel(
         val banner = values[8] as String?
 
         val active = sessions.filter { it.status.isActiveOrPendingRestoration }
-        val warnings = computeIntegrityWarnings(capabilities, active, prefs)
+        val effectivePrefs = if (!prefs.onboardingCompleted && (vaults.isNotEmpty() || sessions.isNotEmpty())) {
+            prefs.copy(onboardingCompleted = true, acknowledgedLimitations = true)
+        } else {
+            prefs
+        }
+        val warnings = computeIntegrityWarnings(capabilities, active, effectivePrefs)
 
         LockerMainUiState(
-            preferences = prefs,
+            preferences = effectivePrefs,
+            preferencesLoaded = true,
             vaults = vaults,
             sessions = sessions,
             activeSessions = active,
@@ -142,8 +159,10 @@ class LockerViewModel(
         )
     }.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
+        started = SharingStarted.Eagerly,
         initialValue = LockerMainUiState(
+            preferences = container.preferencesRepository.initialPreferencesSync(),
+            preferencesLoaded = container.preferencesRepository.initialPreferencesSync().onboardingCompleted,
             capabilityReport = container.capabilityChecker.inspectCapabilities(),
         ),
     )
@@ -393,9 +412,9 @@ class LockerViewModel(
         val state = uiState.value
         val cap = state.capabilityReport ?: container.capabilityChecker.inspectCapabilities()
         return buildString {
-            appendLine("=== Invisible Locker V3.0 Local Diagnostic Report ===")
+            appendLine("=== Invisible Locker V3.1 Local Diagnostic Report ===")
             appendLine("Generated: ${TimerCalculator.formatDateTime(container.clock.nowMillis())}")
-            appendLine("App Version: 3.0")
+            appendLine("App Version: 3.1")
             appendLine("Android SDK: ${Build.VERSION.SDK_INT} (${Build.VERSION.RELEASE})")
             appendLine("Language: ${state.preferences.language.displayName}")
             appendLine("Launcher Mode: ${state.preferences.launcherMode.shortLabel}")

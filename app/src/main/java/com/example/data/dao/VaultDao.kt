@@ -105,8 +105,19 @@ interface LockSessionDao {
     @Query("SELECT * FROM lock_sessions WHERE id = :sessionId")
     suspend fun getSessionById(sessionId: String): LockSessionEntity?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertSession(session: LockSessionEntity)
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertSessionIfAbsent(session: LockSessionEntity): Long
+
+    @Update
+    suspend fun updateSession(session: LockSessionEntity)
+
+    @Transaction
+    suspend fun upsertSession(session: LockSessionEntity) {
+        val rowId = insertSessionIfAbsent(session)
+        if (rowId == -1L) {
+            updateSession(session)
+        }
+    }
 
     @Query("SELECT * FROM session_app_results WHERE sessionId = :sessionId ORDER BY appLabelSnapshot COLLATE NOCASE ASC")
     fun observeSessionAppResults(sessionId: String): Flow<List<SessionAppResultEntity>>

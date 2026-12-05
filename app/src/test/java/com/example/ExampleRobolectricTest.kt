@@ -7,9 +7,12 @@ import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
 import com.example.core.database.InvisibleLockerDatabase
+import com.example.core.datastore.UserPreferencesRepository
 import com.example.core.model.EnforcementMode
 import com.example.core.model.SessionStatus
 import com.example.core.time.SystemClockImpl
+import com.example.data.entity.LockSessionEntity
+import com.example.data.entity.SessionAppResultEntity
 import com.example.data.repository.RoomSessionRepository
 import com.example.data.repository.RoomVaultRepository
 import kotlinx.coroutines.test.runTest
@@ -115,5 +118,86 @@ class ExampleRobolectricTest {
 
         migratedDb.close()
         context.deleteDatabase(dbName)
+    }
+
+    @Test
+    fun `upsertSession preserves session_app_results without cascade deletion`() = runTest {
+        val dao = database.lockSessionDao()
+        val session = LockSessionEntity(
+            id = "session_v31",
+            vaultId = "vault_v31",
+            vaultNameSnapshot = "DeepFocus",
+            startedAtEpochMillis = 1_000L,
+            deadlineEpochMillis = 9_999_999L,
+            completedAtEpochMillis = null,
+            status = SessionStatus.ACTIVE_LOCK.name,
+            enforcementMode = EnforcementMode.LAUNCHER_AND_ACCESSIBILITY.name,
+            appCount = 2,
+            errorSummary = null,
+            lastObservedClockMillis = 1_000L,
+            createdAt = 1_000L,
+            updatedAt = 1_000L,
+        )
+        val appResults = listOf(
+            SessionAppResultEntity(
+                id = "res_1",
+                sessionId = "session_v31",
+                packageName = "com.allowed.one",
+                appLabelSnapshot = "Allowed One",
+                originalState = "VISIBLE_UNBLOCKED",
+                suspendAttempted = true,
+                suspendVerified = true,
+                restoreAttempted = false,
+                restoreVerified = false,
+                finalStatus = "BLOCKED_IN_SESSION",
+                lastErrorCode = null,
+                updatedAt = 1_000L,
+                blockingStatus = "ACTIVE",
+                restorationStatus = "PENDING",
+                lastCheckedAt = 1_000L,
+            ),
+            SessionAppResultEntity(
+                id = "res_2",
+                sessionId = "session_v31",
+                packageName = "com.allowed.two",
+                appLabelSnapshot = "Allowed Two",
+                originalState = "VISIBLE_UNBLOCKED",
+                suspendAttempted = true,
+                suspendVerified = true,
+                restoreAttempted = false,
+                restoreVerified = false,
+                finalStatus = "BLOCKED_IN_SESSION",
+                lastErrorCode = null,
+                updatedAt = 1_000L,
+                blockingStatus = "ACTIVE",
+                restorationStatus = "PENDING",
+                lastCheckedAt = 1_000L,
+            ),
+        )
+
+        dao.saveSessionWithResults(session, appResults)
+        assertEquals(2, dao.getSessionAppResults("session_v31").size)
+
+        // Updating session clock/status via upsertSession must NEVER wipe child session_app_results.
+        dao.upsertSession(
+            session.copy(
+                lastObservedClockMillis = 5_000L,
+                updatedAt = 5_000L,
+            ),
+        )
+
+        val preserved = dao.getSessionAppResults("session_v31")
+        assertEquals(2, preserved.size)
+        assertEquals(setOf("com.allowed.one", "com.allowed.two"), preserved.map { it.packageName }.toSet())
+    }
+
+    @Test
+    fun `onboarding completion persists synchronously for one-time startup check`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repo1 = UserPreferencesRepository(context)
+        repo1.setOnboardingCompleted(true)
+
+        val repo2 = UserPreferencesRepository(context)
+        assertTrue(repo2.initialPreferencesSync().onboardingCompleted)
     }
 }

@@ -1,6 +1,6 @@
 {
   "name": "Invisible Locker",
-  "description": "Offline-first V3 focus vault with allowlist app locking, Mode B dedicated focus Home screen, keep-alive foreground service, strict pre-start permission verification, and Device Admin uninstall protection.",
+  "description": "Offline-first V3.1 focus vault with allowlist app locking, Mode B dedicated focus Home screen, keep-alive foreground service, instant boot recovery, one-time onboarding, strict pre-start permission verification, and Device Admin uninstall protection.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

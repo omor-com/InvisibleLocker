@@ -144,7 +144,7 @@ fun HomeScreen(
                                 color = palette.primaryText,
                             )
                             Text(
-                                text = "V3.0 • ${state.preferences.launcherMode.shortLabel}",
+                                text = "V3.1 • ${state.preferences.launcherMode.shortLabel}",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = palette.primaryAccent,
                             )

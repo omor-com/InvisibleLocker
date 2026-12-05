@@ -566,7 +566,7 @@ fun SettingsScreen(
                         val report = onBuildDiagnosticReport()
                         val shareIntent = Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
-                            putExtra(Intent.EXTRA_SUBJECT, "Invisible Locker V3 Diagnostic Report")
+                            putExtra(Intent.EXTRA_SUBJECT, "Invisible Locker V3.1 Diagnostic Report")
                             putExtra(Intent.EXTRA_TEXT, report)
                         }
                         runCatching {
@@ -591,7 +591,7 @@ fun SettingsScreen(
                     AppBrandLogo(size = 28.dp)
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = "Invisible Locker • Version 3.0 • ${ExternalLinks.DEVELOPER_NAME}",
+                        text = "Invisible Locker • Version 3.1 • ${ExternalLinks.DEVELOPER_NAME}",
                         style = MaterialTheme.typography.labelMedium,
                         color = palette.secondaryText,
                     )
@@ -602,14 +602,15 @@ fun SettingsScreen(
 
     activeDialog?.let { dialog ->
         val (title, body) = when (dialog) {
-            SettingsInfoDialog.ABOUT -> "About Invisible Locker V3.0" to
-                "Invisible Locker V3 is an Allowlist digital-wellbeing application built by ${ExternalLinks.DEVELOPER_NAME} using Kotlin, Jetpack Compose, Room, DataStore, and WorkManager.\n\n" +
+            SettingsInfoDialog.ABOUT -> "About Invisible Locker V3.1" to
+                "Invisible Locker V3.1 is an Allowlist digital-wellbeing application built by ${ExternalLinks.DEVELOPER_NAME} using Kotlin, Jetpack Compose, Room, DataStore, and WorkManager.\n\n" +
                 "• Allowlist Focus Mode: Select ONLY the apps you need during focus; everything else stays locked.\n" +
+                "• Instant Boot Recovery & One-Time Setup: Automatically resumes active sessions on device reboot and preserves onboarding completion.\n" +
                 "• Pre-Start Permission Gate: Checks Accessibility, Device Admin, Notifications & Mode B Default Home before starting (Battery Unrestricted is optional).\n" +
                 "• Mandatory Settings Lock & Device Admin: Always blocks Settings, Home switcher & Uninstaller during active timers while keeping Wi-Fi, Bluetooth, Data, and Default Calls open."
 
             SettingsInfoDialog.OPEN_SOURCE -> "Open-Source Acknowledgements" to
-                "Built for Invisible Locker V3 using:\n" +
+                "Built for Invisible Locker V3.1 using:\n" +
                 "• Android Jetpack (Compose, Material 3, Room, DataStore, WorkManager, Navigation)\n" +
                 "• Kotlin & Kotlinx Coroutines / Serialization\n" +
                 "• Space Grotesk, Inter, and JetBrains Mono fonts (SIL Open Font License)"

@@ -1,4 +1,4 @@
-name: Build Invisible Locker V3 APK
+name: Build Invisible Locker V3.1 APK
 
 on:
   workflow_dispatch:
@@ -104,7 +104,7 @@ jobs:
         run: |
           ./gradlew :app:assembleDebug --no-daemon
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/InvisibleLocker-V3-debug.apk
+          cp app/build/outputs/apk/debug/app-debug.apk dist/InvisibleLocker-V3.1-debug.apk
 
       - name: Build Signed Release APK & Play Store AAB (if secrets configured)
         env:
@@ -116,8 +116,8 @@ jobs:
             echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/my-upload-key.jks"
             export KEYSTORE_PATH="$RUNNER_TEMP/my-upload-key.jks"
             ./gradlew :app:assembleRelease :app:bundleRelease --no-daemon
-            cp app/build/outputs/apk/release/app-release.apk dist/InvisibleLocker-V3-release.apk
-            cp app/build/outputs/bundle/release/app-release.aab dist/InvisibleLocker-V3-release.aab
+            cp app/build/outputs/apk/release/app-release.apk dist/InvisibleLocker-V3.1-release.apk
+            cp app/build/outputs/bundle/release/app-release.aab dist/InvisibleLocker-V3.1-release.aab
           else
             echo "Play Store release secrets not configured; skipping release signing and keeping Debug APK artifact."
           fi
@@ -125,6 +125,6 @@ jobs:
       - name: Upload APK Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: InvisibleLocker-V3-APKs
+          name: InvisibleLocker-V3.1-APKs
           path: dist/*
           retention-days: 30

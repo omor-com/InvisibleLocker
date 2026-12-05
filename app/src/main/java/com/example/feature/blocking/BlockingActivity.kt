@@ -43,6 +43,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -60,6 +61,7 @@ import com.example.core.i18n.stringsFor
 import com.example.core.model.SessionStatus
 import com.example.core.time.TimerCalculator
 import com.example.domain.model.LockSession
+import com.example.domain.model.VaultSummary
 import com.example.ui.components.AppBrandLogo
 import com.example.ui.components.AppPackageIcon
 import com.example.ui.components.ChipTone
@@ -74,25 +76,31 @@ import kotlinx.coroutines.delay
 
 class BlockingActivity : ComponentActivity() {
 
+    private var blockedPkgState by mutableStateOf("")
+    private var sessionIdState by mutableStateOf("")
+    private var isSettingsLockState by mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        readExtras(intent)
 
         val app = application as InvisibleLockerApplication
-        val blockedPkg = intent.getStringExtra(EXTRA_PACKAGE_NAME).orEmpty()
-        val sessionId = intent.getStringExtra(EXTRA_SESSION_ID).orEmpty()
-        val isSettingsLock = intent.getBooleanExtra(EXTRA_REASON_SETTINGS_LOCK, false)
-        val appLabel = app.container.installedAppRepository.resolveAppLabel(blockedPkg)
 
         setContent {
             val prefs by app.container.preferencesRepository.preferences.collectAsStateWithLifecycle(
                 initialValue = UserPreferences(),
             )
-            val session by app.container.sessionRepository.observeSession(sessionId)
+            val session by app.container.sessionRepository.observeSession(sessionIdState)
                 .collectAsStateWithLifecycle(initialValue = null)
+            val vaults by app.container.vaultRepository.observeVaults()
+                .collectAsStateWithLifecycle(initialValue = emptyList())
+            val appLabel = remember(blockedPkgState) {
+                app.container.installedAppRepository.resolveAppLabel(blockedPkgState)
+            }
 
             var nowMillis by remember { mutableLongStateOf(app.container.clock.nowMillis()) }
-            LaunchedEffect(sessionId) {
+            LaunchedEffect(sessionIdState) {
                 while (true) {
                     nowMillis = app.container.clock.nowMillis()
                     val current = session
@@ -112,10 +120,11 @@ class BlockingActivity : ComponentActivity() {
             InvisibleLockerTheme(themePreference = prefs.themePreference) {
                 CompositionLocalProvider(LocalAppStrings provides stringsFor(prefs.language)) {
                     BlockingScreenContent(
-                        packageName = blockedPkg,
+                        packageName = blockedPkgState,
                         appLabel = appLabel,
-                        isSettingsLock = isSettingsLock,
+                        isSettingsLock = isSettingsLockState,
                         session = session,
+                        vaults = vaults,
                         nowMillis = nowMillis,
                         onOpenAllowedApp = { pkg ->
                             app.container.installedAppRepository.launchApp(pkg)
@@ -137,6 +146,18 @@ class BlockingActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        readExtras(intent)
+    }
+
+    private fun readExtras(intent: Intent?) {
+        blockedPkgState = intent?.getStringExtra(EXTRA_PACKAGE_NAME).orEmpty()
+        sessionIdState = intent?.getStringExtra(EXTRA_SESSION_ID).orEmpty()
+        isSettingsLockState = intent?.getBooleanExtra(EXTRA_REASON_SETTINGS_LOCK, false) ?: false
     }
 
     private fun openWifiConnectivityPanel() {
@@ -179,6 +200,7 @@ private fun BlockingScreenContent(
     appLabel: String,
     isSettingsLock: Boolean,
     session: LockSession?,
+    vaults: List<VaultSummary>,
     nowMillis: Long,
     onOpenAllowedApp: (String) -> Unit,
     onOpenWifiData: () -> Unit,
@@ -194,7 +216,15 @@ private fun BlockingScreenContent(
         val idx = (packageName.hashCode().let { if (it < 0) -it else it }) % strings.motivationalQuotes.size
         strings.motivationalQuotes[idx]
     }
-    val allowedApps = session?.appResults.orEmpty()
+    val allowedApps = remember(session, vaults) {
+        val results = session?.appResults.orEmpty()
+        if (results.isNotEmpty()) {
+            results.map { it.packageName to it.appLabel }
+        } else {
+            val v = session?.let { s -> vaults.firstOrNull { it.id == s.vaultId } }
+            v?.apps.orEmpty().map { it.packageName to it.appLabel }
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -304,26 +334,26 @@ private fun BlockingScreenContent(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        allowedApps.forEach { allowed ->
+                        allowedApps.forEach { (pkgName, label) ->
                             Surface(
-                                onClick = { onOpenAllowedApp(allowed.packageName) },
+                                onClick = { onOpenAllowedApp(pkgName) },
                                 shape = MaterialTheme.shapes.small,
                                 color = palette.elevatedSurface,
                                 border = BorderStroke(1.dp, palette.successAccent.copy(alpha = 0.45f)),
-                                modifier = Modifier.testTag("blocking_open_allowed_${allowed.packageName}"),
+                                modifier = Modifier.testTag("blocking_open_allowed_$pkgName"),
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     AppPackageIcon(
-                                        packageName = allowed.packageName,
-                                        appLabel = allowed.appLabel,
+                                        packageName = pkgName,
+                                        appLabel = label,
                                         size = 24.dp,
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = allowed.appLabel,
+                                        text = label,
                                         style = MaterialTheme.typography.labelMedium,
                                         color = palette.primaryText,
                                     )

@@ -49,6 +49,9 @@ class InvisibleLockerAccessibilityService : AccessibilityService() {
         AndroidInstalledAppRepository.ALWAYS_ALLOWED_ESSENTIAL_PACKAGES
 
     @Volatile
+    private var vaultAppsByVaultIdSnapshot: Map<String, Set<String>> = emptyMap()
+
+    @Volatile
     private var lastBlockedPackage: String? = null
 
     @Volatile
@@ -63,6 +66,13 @@ class InvisibleLockerAccessibilityService : AccessibilityService() {
 
         sessionJob?.cancel()
         sessionJob = serviceScope.launch {
+            launch {
+                app.container.vaultRepository.observeVaults().collect { vaults ->
+                    vaultAppsByVaultIdSnapshot = vaults.associate { vault ->
+                        vault.id to vault.apps.map { it.packageName }.toSet()
+                    }
+                }
+            }
             app.container.sessionRepository.observeActiveOrPendingSessions().collect { sessions ->
                 activeSessionsSnapshot = sessions
                 refreshEssentialsCache(app)
@@ -131,7 +141,8 @@ class InvisibleLockerAccessibilityService : AccessibilityService() {
         // 4. V3 Allowlist check: if NOT Settings/Installer and package is explicitly allowed in active session -> ALLOW
         if (!isSettingsOrInstaller) {
             val isAllowedInActiveSession = nonExpiredSessions.any { session ->
-                session.appResults.any { it.packageName == pkg }
+                session.appResults.any { it.packageName == pkg } ||
+                    (session.appResults.isEmpty() && pkg in vaultAppsByVaultIdSnapshot[session.vaultId].orEmpty())
             }
             if (isAllowedInActiveSession) {
                 return

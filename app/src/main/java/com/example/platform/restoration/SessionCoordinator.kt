@@ -202,23 +202,54 @@ class SessionCoordinator(
             ) {
                 restoreSessionInternal(session.copy(errorSummary = clockJumpSummary), maxRetriesExceeded)
             } else if (session.status == SessionStatus.ACTIVE_LOCK) {
-                val healthy = enforcementController.isProtectionHealthy(session.enforcementMode)
+                var workingSession = session
+                if (workingSession.appResults.isEmpty()) {
+                    val vault = vaultRepository.getVault(workingSession.vaultId)
+                    if (vault != null && vault.apps.isNotEmpty()) {
+                        val healedResults = vault.apps.map { vApp ->
+                            SessionAppResult(
+                                id = UUID.randomUUID().toString(),
+                                sessionId = workingSession.id,
+                                packageName = vApp.packageName,
+                                appLabel = vApp.appLabel,
+                                originalState = vApp.originalState,
+                                suspendAttempted = true,
+                                suspendVerified = true,
+                                restoreAttempted = false,
+                                restoreVerified = false,
+                                finalStatus = PackageOperationStatus.BLOCKED_IN_SESSION,
+                                lastErrorCode = null,
+                                updatedAt = now,
+                                blockingStatus = "ACTIVE",
+                                restorationStatus = "PENDING",
+                                lastCheckedAt = now,
+                            )
+                        }
+                        workingSession = workingSession.copy(
+                            appCount = healedResults.size,
+                            appResults = healedResults,
+                            updatedAt = now,
+                        )
+                        sessionRepository.saveSessionWithResults(workingSession, healedResults)
+                    }
+                }
+                val healthy = enforcementController.isProtectionHealthy(workingSession.enforcementMode)
                 val updatedWarning = if (!healthy) {
                     "Settings Guard: Protection service became unavailable during this active session."
                 } else {
                     clockJumpSummary
                 }
-                val updatedClock = maxOf(session.lastObservedClockMillis, now)
-                if (updatedClock != session.lastObservedClockMillis || updatedWarning != session.errorSummary) {
+                val updatedClock = maxOf(workingSession.lastObservedClockMillis, now)
+                if (updatedClock != workingSession.lastObservedClockMillis || updatedWarning != workingSession.errorSummary) {
                     sessionRepository.upsertSession(
-                        session.copy(
+                        workingSession.copy(
                             lastObservedClockMillis = updatedClock,
                             errorSummary = updatedWarning,
                             updatedAt = now,
                         ),
                     )
                 }
-                timerScheduler.scheduleSessionDeadline(session.id, session.deadlineEpochMillis, now)
+                timerScheduler.scheduleSessionDeadline(workingSession.id, workingSession.deadlineEpochMillis, now)
             }
         }
         keepAliveController?.syncKeepAlive(sessionRepository.getPendingOrActiveSessions())

@@ -141,6 +141,15 @@ fun InvisibleLockerAppRoot(
     }
 
     CompositionLocalProvider(LocalAppStrings provides appStrings) {
+        if (!state.preferencesLoaded && !state.preferences.onboardingCompleted) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(palette.background),
+            )
+            return@CompositionLocalProvider
+        }
+
         if (!state.preferences.onboardingCompleted) {
             OnboardingScreen(
                 capabilities = capabilities,

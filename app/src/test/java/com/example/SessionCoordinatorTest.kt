@@ -523,4 +523,46 @@ class SessionCoordinatorTest {
         assertEquals(SessionStatus.COMPLETED, ended.status)
         assertTrue(scheduler.cancelled.contains(started.id))
     }
+
+    @Test
+    fun `reconcileActiveSessions preserves allowed appResults and heals empty appResults from vault`() = runTest {
+        val clock = FakeClock(1_000_000L)
+        val vaultRepo = FakeVaultRepository()
+        val sessionRepo = FakeSessionRepository()
+        val enforcement = FakeEnforcementController()
+
+        val vault = vaultRepo.createVault("DeepFocus").getOrThrow()
+        vaultRepo.setVaultApps(
+            vault.id,
+            listOf("com.app.notes" to "Notes", "com.app.docs" to "Docs"),
+        )
+
+        val coordinator = SessionCoordinator(
+            vaultRepository = vaultRepo,
+            sessionRepository = sessionRepo,
+            capabilityChecker = capabilityChecker(accessibilityEnabled = true, customLauncherDefault = true),
+            enforcementController = enforcement,
+            timerScheduler = FakeTimerScheduler(),
+            notificationController = FakeNotificationController(),
+            clock = clock,
+        )
+
+        val started = coordinator.startSession(vault.id, 60, EnforcementMode.LAUNCHER_AND_ACCESSIBILITY).getOrThrow()
+        assertEquals(2, sessionRepo.getSession(started.id)?.appResults?.size)
+
+        // Advance clock and reconcile: allowed apps remain intact
+        clock.now += 10 * 60_000L
+        coordinator.reconcileActiveSessions()
+        assertEquals(2, sessionRepo.getSession(started.id)?.appResults?.size)
+
+        // Simulate legacy session with empty appResults: reconcileActiveSessions heals from vault
+        val corrupted = sessionRepo.getSession(started.id)!!.copy(appResults = emptyList(), appCount = 0)
+        sessionRepo.upsertSession(corrupted)
+        clock.now += 60_000L
+        coordinator.reconcileActiveSessions()
+
+        val healed = sessionRepo.getSession(started.id)!!
+        assertEquals(2, healed.appResults.size)
+        assertEquals(setOf("com.app.notes", "com.app.docs"), healed.appResults.map { it.packageName }.toSet())
+    }
 }

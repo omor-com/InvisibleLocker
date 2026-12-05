@@ -126,9 +126,29 @@ class AndroidInstalledAppRepository(
 
     override fun launchApp(packageName: String): Boolean {
         return try {
-            val intent = packageManager.getLaunchIntentForPackage(packageName) ?: return false
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            context.startActivity(intent)
+            val directIntent = packageManager.getLaunchIntentForPackage(packageName)
+            val resolvedIntent = directIntent ?: run {
+                val query = Intent(Intent.ACTION_MAIN).apply {
+                    addCategory(Intent.CATEGORY_LAUNCHER)
+                    setPackage(packageName)
+                }
+                val match = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    packageManager.queryIntentActivities(
+                        query,
+                        PackageManager.ResolveInfoFlags.of(0),
+                    ).firstOrNull()
+                } else {
+                    @Suppress("DEPRECATION")
+                    packageManager.queryIntentActivities(query, 0).firstOrNull()
+                }
+                val activityInfo = match?.activityInfo ?: return false
+                Intent(Intent.ACTION_MAIN).apply {
+                    addCategory(Intent.CATEGORY_LAUNCHER)
+                    setClassName(activityInfo.packageName, activityInfo.name)
+                }
+            }
+            resolvedIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+            context.startActivity(resolvedIntent)
             true
         } catch (_: Exception) {
             false
@@ -265,6 +285,14 @@ class AndroidInstalledAppRepository(
             "com.miui.contacts",
             "com.android.stk",
             "com.android.providers.telephony",
+            "com.android.intentresolver",
+            "com.android.documentsui",
+            "com.google.android.documentsui",
+            "com.android.captiveportallogin",
+            "com.google.android.captiveportallogin",
+            "com.android.webview",
+            "com.google.android.webview",
+            "com.google.android.gms",
         )
 
         /**

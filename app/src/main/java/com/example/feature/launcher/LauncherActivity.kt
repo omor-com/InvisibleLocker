@@ -71,6 +71,7 @@ import com.example.core.model.SessionStatus
 import com.example.core.time.TimerCalculator
 import com.example.domain.model.InstalledAppInfo
 import com.example.domain.model.LockSession
+import com.example.domain.model.VaultSummary
 import com.example.ui.components.AppBrandLogo
 import com.example.ui.components.AppPackageIcon
 import com.example.ui.components.ChipTone
@@ -115,6 +116,7 @@ class LauncherActivity : ComponentActivity() {
             }
 
             LaunchedEffect(Unit) {
+                app.container.sessionCoordinator.reconcileActiveSessions()
                 while (true) {
                     nowMillis = app.container.clock.nowMillis()
                     val expired = activeSessions.any {
@@ -134,6 +136,7 @@ class LauncherActivity : ComponentActivity() {
                 CompositionLocalProvider(LocalAppStrings provides stringsFor(prefs.language)) {
                     LauncherHomeScreen(
                         installedApps = installedApps,
+                        vaults = vaults,
                         activeSessions = activeSessions,
                         nowMillis = nowMillis,
                         onLaunchApp = { pkg ->
@@ -170,9 +173,15 @@ class LauncherActivity : ComponentActivity() {
     }
 }
 
+private data class AllowedFocusAppEntry(
+    val packageName: String,
+    val appLabel: String,
+)
+
 @Composable
 private fun LauncherHomeScreen(
     installedApps: List<InstalledAppInfo>,
+    vaults: List<VaultSummary>,
     activeSessions: List<LockSession>,
     nowMillis: Long,
     onLaunchApp: (String) -> Unit,
@@ -195,9 +204,17 @@ private fun LauncherHomeScreen(
     }
 
     val isFocusModeActive = activeRunning.isNotEmpty()
-    val allowedEntries = remember(activeRunning) {
+    val allowedEntries = remember(activeRunning, vaults) {
+        val vaultById = vaults.associateBy { it.id }
         activeRunning
-            .flatMap { s -> s.appResults }
+            .flatMap { session ->
+                if (session.appResults.isNotEmpty()) {
+                    session.appResults.map { AllowedFocusAppEntry(it.packageName, it.appLabel) }
+                } else {
+                    vaultById[session.vaultId]?.apps.orEmpty()
+                        .map { AllowedFocusAppEntry(it.packageName, it.appLabel) }
+                }
+            }
             .distinctBy { it.packageName }
             .sortedBy { it.appLabel.lowercase() }
     }
